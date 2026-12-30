@@ -8,13 +8,7 @@ _High Performance Game Framework_
 
 **Heaps** is a cross platform graphics engine designed for high performance games. It's designed to leverage modern GPUs that are commonly available on desktop, mobile and consoles.
 
-Heaps is currently working on:
-- HTML5 (requires WebGL)
-- Mobile (iOS, tvOS and Android)
-- Desktop with OpenGL (Win/Linux/OSX) or DirectX (Windows only)
-- Consoles (Nintendo Switch, Sony PS4, XBox One - requires being a registered developer)
-- Flash Stage3D
-
+This experimental fork uses **WebGPU as its only graphics API**. The platform-independent scene and shader layers above the driver are unchanged. HashLink desktop builds use SDL3 and wgpu-native, while JavaScript uses the browser's WebGPU API. See [WebGPU build and compatibility notes](WEBGPU.md).
 
 Community
 ---------
@@ -29,10 +23,9 @@ Samples
 In order to compile the samples, go to the `samples` directory and run `haxe gen.hxml`, this will generate a `build` directory containing project files for all samples.
 
 To compile:
-- For JS/WebGL: run `haxe [sample]_js.hxml`, then open `index.html` to run
-- For [HashLink](https://hashlink.haxe.org): run `haxe [sample]_hl.hxml` then run `hl <sample>.hl` to run (will use SDL, replace `-lib hlsdl` by `-lib hldx` in hxml to use DirectX)
-- For Flash: run `haxe [sample]_swf.hxml`, then open `<sample>.swf` to run
-- For Consoles, contact us: nicolas@haxe.org
+- JavaScript: run `haxe [sample]_js.hxml` and serve the directory over localhost or HTTPS in a WebGPU-capable browser.
+- HashLink: build the native module as described in [WEBGPU.md](WEBGPU.md), then run `haxe [sample]_hl.hxml` and `hl <sample>.hl`.
+- No OpenGL/DirectX/Vulkan driver flags or native backend-specific rendering code are required.
 
 Project files for [Visual Studio Code](https://code.visualstudio.com/) are also generated.
 

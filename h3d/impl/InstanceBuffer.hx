@@ -69,7 +69,7 @@ class InstanceBuffer {
 	}
 
 	public function dispose() {
-		if( data != null ) engine.mem.freeInstanceBuffer(this);
+		if( data != null || cpuData != null ) engine.mem.freeInstanceBuffer(this);
 	}
 
 }

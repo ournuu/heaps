@@ -74,9 +74,6 @@ class CacheFileBuilder {
 	public var platforms : Array<CacheFilePlatform> = [];
 	public var shaderLib : Map<String,String> = new Map();
 	public var dxInitDone = false;
-	#if (hldx && dx12)
-	public var dx12Driver : h3d.impl.DX12Driver;
-	#end
 	public var dxShaderVersion = "5_0";
 	public var dxcShaderVersion = "6_1";
 	var glout : GlslOut;
@@ -185,41 +182,7 @@ class CacheFileBuilder {
 			sys.FileSystem.deleteFile(tmpOut);
 			return { code : code, bytes : data, profile : shaderCacheConfig };
 		case XBoxSeries, XBoxOneGDK:
-			#if (hldx && dx12)
-			if( !dxInitDone ) {
-				var win = new dx.Window("", 800, 600);
-				win.visible = false;
-				dxInitDone = true;
-				dx12Driver = new h3d.impl.DX12Driver();
-			}
-			var out = new HlslOut();
-			var tmpFile = "tmp";
-			var tmpSrc = tmpFile + ".hlsl";
-			var tmpOut = tmpFile + ".sb";
-			var sign = @:privateAccess dx12Driver.computeRootSignature(r);
-			var code = out.run(rd.data);
-			var serializeRootSignature = @:privateAccess dx12Driver.stringifyRootSignature(sign.sign, "ROOT_SIGNATURE", sign.params, sign.paramsCount);
-			code = serializeRootSignature + code;
-			sys.io.File.saveContent(tmpSrc, code);
-			var profile = ( (rd.kind == Vertex) ? "vs_" : "ps_") + dxcShaderVersion;
-			var args = ["-rootsig-define", "ROOT_SIGNATURE", "-T", profile,"-O3","-Fo", tmpOut, tmpSrc];
-			var p;
-			if( platform == XBoxOneGDK )
-				p = new sys.io.Process(Sys.getEnv("GXDKLatest")+ "bin\\XboxOne\\dxc.exe", args);
-			else
-				p = new sys.io.Process(Sys.getEnv("GXDKLatest")+ "bin\\Scarlett\\dxc.exe", args);
-			var error = p.stderr.readAll().toString();
-			var ecode = p.exitCode();
-			if( ecode != 0 )
-				throw "ERROR while compiling " + tmpSrc + "\n" + error;
-			p.close();
-			var data = sys.io.File.getBytes(tmpOut);
-			sys.FileSystem.deleteFile(tmpSrc);
-			sys.FileSystem.deleteFile(tmpOut);
-			return { code : code, bytes : data, profile : profile };
-			#else
-			throw "-lib hldx and -D dx12 are required to generate binaries for XBoxSeries";
-			#end
+			throw "Legacy DX12 shader-cache generation is not supported in the WebGPU branch";
 		case NX:
 			if( rd.kind == Vertex )
 				glout = new hxsl.NXGlslOut();

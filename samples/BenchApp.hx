@@ -140,7 +140,7 @@ private class BenchStep {
 
 class BenchApp extends SampleApp {
 
-	public static var BACKEND = #if dx12 "dx12" #elseif hlsdl "gl" #elseif js "webgl" #else "other" #end;
+	public static var BACKEND = #if (hlsdl || js) "webgpu" #else "headless" #end;
 
 	var views : Array<BenchView> = [];
 	var currentView : BenchView;

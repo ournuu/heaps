@@ -30,8 +30,11 @@ jobs:
         haxelib git hide https://github.com/HeapsIO/hide
         haxelib git hlsdl https://github.com/HaxeFoundation/hashlink master libs/sdl
         haxelib git castle https://github.com/ncannasse/castle
-        haxelib git hldx https://github.com/HaxeFoundation/hashlink master libs/directx
         haxelib git hlopenal https://github.com/HaxeFoundation/hashlink master libs/openal
+    - name: Check portable runtime
+      run: |
+        python3 tools/check-platform-boundary.py
+        haxe -cp . -cp tests -lib format -main PlatformCoreTest --interp
     - name: Build all.hxml
       run: |
         haxe all.hxml

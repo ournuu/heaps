@@ -62,9 +62,10 @@ class ShaderAdvanced extends hxd.App {
 		var d = engine.driver;
 		var values : Map<hxd.PixelFormat,String> = [
 			R8 => "ff",
-			RG8 => "ff7f",
+			BGRA => "4080ff20",
+			RG8 => "ff80",
 			RGB8 => "ff7f40",
-			RGBA => "ff7f4020",
+			RGBA => "ff804020",
 			R16F => "003c",
 			RG16F => "003c0038",
 			RGB16F => "003c00380034",
@@ -74,12 +75,12 @@ class ShaderAdvanced extends hxd.App {
 			RGB32F => "0000803f0000003f0000803e",
 			RGBA32F => "0000803f0000003f0000803e0000003e",
 			SRGB => #if hlsdl "ffba8800" #else "ffbc8900" #end,
-			SRGB_ALPHA => #if hlsdl "ffba8820" #else "ffbc8920" #end,
-			RGB10A2 => "ffff0710",
+			SRGB_ALPHA => "ffbc8920",
+			RGB10A2 => "ff030810",
 			RG11B10UF => "c0031c68",
 		];
 		for( fmt in hxd.PixelFormat.createAll() ) {
-			if( !d.isSupportedFormat(fmt) ) {
+			if( !values.exists(fmt) || !d.isSupportedFormat(fmt) ) {
 				trace("Skipping "+fmt);
 				continue;
 			}

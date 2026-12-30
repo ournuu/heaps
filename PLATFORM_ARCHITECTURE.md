@@ -1,5 +1,7 @@
 # Platform-independent Heaps (experimental branch)
 
+**Historical baseline:** this document describes the platform-independent branch. For the WebGPU-only successor see [WEBGPU.md](WEBGPU.md).
+
 Base: upstream Heaps `f09d6588`, branch `platform-independent`. This is a local refactor, not a new renderer and not a fork of Nipa. No existing project needs to depend on it yet.
 
 ## Dependency direction

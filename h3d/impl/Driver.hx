@@ -150,6 +150,9 @@ class Driver {
 	public function removeEngine( engine : h3d.Engine ) {
 	}
 
+	/** Prepare a render frame; false means the surface is temporarily unavailable. */
+	public function isFrameReady() : Bool return !isDisposed();
+
 	public function begin( frame : Int ) {
 	}
 

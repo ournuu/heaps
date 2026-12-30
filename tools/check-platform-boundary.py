@@ -7,7 +7,7 @@ root = Path(__file__).resolve().parent.parent
 # These are adapter/driver implementations, or offline compiler/cache tools.
 allowed = {
     'h3d/impl/' + name + '.hx' for name in (
-        'DriverTypes', 'DX12Driver', 'DirectXDriver', 'GlDriver', 'VulkanDriver',
+        'DriverTypes', 'WebGPUDriver', 'DX12Driver', 'DirectXDriver', 'GlDriver', 'VulkanDriver',
         'NullDriver', 'PipelineCache', 'ShaderCache', 'LinearAllocator', 'Upscaling', 'Benchmark'
     )
 } | {'hxsl/' + name + '.hx' for name in ('CacheFile', 'CacheFile2', 'CacheFileBuilder')}

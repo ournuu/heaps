@@ -31,6 +31,8 @@ class RenderGraphDriver extends Driver {
 		d.dispose();
 	}
 
+	override function isFrameReady() return d.isFrameReady();
+
 	override function begin( frame : Int ) {
 		d.begin(frame);
 	}

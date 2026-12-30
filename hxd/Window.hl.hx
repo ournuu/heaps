@@ -113,16 +113,7 @@ class Window {
 		var fixed = flags != null && flags.fixed != null ? flags.fixed : false;
 		var hidden = flags != null && flags.hidden != null ? flags.hidden : false;
 		#if hlsdl
-		var sdlFlags = 0;
-		if (!fixed) sdlFlags |= sdl.Window.SDL_WINDOW_RESIZABLE;
-		if (!hidden) sdlFlags |= sdl.Window.SDL_WINDOW_SHOWN;
-		#if hlvk
-		sdlFlags |= sdl.Window.SDL_WINDOW_VULKAN;
-		#end
-		#if (hlsdl >= version("2.0.0"))
-		if (flags != null && flags.background) sdlFlags |= sdl.Window.HL_WINDOW_NO_ACTIVATE;
-		#end
-		window = new sdl.Window(title, width, height, sdl.Window.SDL_WINDOWPOS_CENTERED, sdl.Window.SDL_WINDOWPOS_CENTERED, sdlFlags);
+		window = hxd.platform.webgpu.SdlWindow.create(title, width, height, fixed, hidden);
 		this.windowWidth = window.width;
 		this.windowHeight = window.height;
 		#elseif hldx
@@ -388,12 +379,24 @@ class Window {
 
 	#elseif (hldx||hlsdl)
 
+	#if hlsdl
+	function get_vsync() : Bool {
+		var e = h3d.Engine.getCurrent();
+		return e != null && Std.isOfType(e.driver,h3d.impl.WebGPUDriver) ? cast(e.driver,h3d.impl.WebGPUDriver).vsync : true;
+	}
+
+	function set_vsync( b : Bool ) : Bool {
+		var e = h3d.Engine.getCurrent();
+		return e != null && Std.isOfType(e.driver,h3d.impl.WebGPUDriver) ? cast(e.driver,h3d.impl.WebGPUDriver).setVsync(b) : true;
+	}
+	#else
 	function get_vsync() : Bool return window.vsync;
 
 	function set_vsync( b : Bool ) : Bool {
 		window.vsync = b;
 		return b;
 	}
+	#end
 
 	function get_isFocused() : Bool return !wasBlurred;
 
@@ -949,9 +952,6 @@ class Window {
 
 	public function setCurrent() {
 		inst = this;
-		#if hlsdl
-		window.renderTo();
-		#end
 	}
 
 	static var inst : Window = null;

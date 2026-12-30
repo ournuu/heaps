@@ -31,65 +31,39 @@ class Graphics {
 		requestFeature = featureRequest == null ? _ -> false : featureRequest;
 	}
 
-	public static function defaultProfile() : GraphicsProfile {
-		var webgl = #if (js && !dx12) true #else false #end;
-		return {
-			cpuBlendshapes: webgl,
-			fixedInstanceBufferCapacity: webgl,
-			storageBuffers: !webgl,
-			gpuMeshBatch: #if ((js || hldx) && !dx12 && !hlvk) false #else true #end,
-			fullSkinUniformBuffer: #if (hldx || dx12) false #else true #end,
-			tightShadowSamplers: webgl,
-			clearNonTargetTextures: #if ((usegl || hlsdl || js) && !dx12) true #else false #end,
-			checkPbrShaderModel: #if js true #else false #end,
-			glslES: #if js true #else false #end,
-			dynamicCascadeLoops: #if (hldx || dx12) true #else false #end,
-			nativeTextureFormat: defaultNativeFormat(),
-		};
-	}
+    public static function defaultProfile() : GraphicsProfile {
+        return {
+            cpuBlendshapes: true,
+            fixedInstanceBufferCapacity: true,
+            storageBuffers: false,
+            gpuMeshBatch: false,
+            fullSkinUniformBuffer: true,
+            tightShadowSamplers: false,
+            clearNonTargetTextures: false,
+            checkPbrShaderModel: false,
+            glslES: false,
+            dynamicCascadeLoops: false,
+            nativeTextureFormat: RGBA,
+        };
+    }
 
-	static function defaultDriver(antiAlias:Int) : h3d.impl.Driver {
-		#if macro
-		return new h3d.impl.NullDriver();
-		#elseif (js && dx12)
-		return h3d.impl.DX12Driver.inst ?? new h3d.impl.DX12Driver();
-		#elseif hlvk
-		return new h3d.impl.VulkanDriver();
-		#elseif (js || hlsdl || usegl)
-		#if js
-		return js.Browser.supported ? new h3d.impl.GlDriver(antiAlias) : new h3d.impl.NullDriver();
-		#else
-		return new h3d.impl.GlDriver(antiAlias);
-		#end
-		#elseif (hldx && dx12)
-		return new h3d.impl.DX12Driver();
-		#elseif hldx
-		return new h3d.impl.DirectXDriver();
-		#elseif usesys
-		return new haxe.GraphicsDriver(antiAlias);
-		#else
-		#if sys Sys.println #else trace #end("No output driver available." #if hl + " Compile with -lib hlsdl or -lib hldx" #end);
-		return null;
-		#end
-	}
+    static function defaultDriver(antiAlias:Int) : h3d.impl.Driver {
+        #if macro
+        return new h3d.impl.NullDriver();
+        #elseif (hldx || hlvk || usegl || usesys || dx12)
+        #error "This branch uses WebGPU exclusively; native rendering requires HashLink + SDL3 (-lib hlsdl)."
+        #elseif js
+        return js.Browser.supported ? new h3d.impl.WebGPUDriver() : new h3d.impl.NullDriver();
+        #elseif (hl && hlsdl)
+        return new h3d.impl.WebGPUDriver();
+        #else
+        return new h3d.impl.NullDriver();
+        #end
+    }
 
-	static function defaultRequestFeature(feature:h3d.impl.Driver.Feature) : Bool {
-		return @:privateAccess h3d.impl.Driver.DriverImpl.onFeatureRequested(feature);
-	}
+    static function defaultRequestFeature(feature:h3d.impl.Driver.Feature) : Bool {
+        return @:privateAccess h3d.impl.Driver.DriverImpl.onFeatureRequested(feature);
+    }
 
-	static function defaultIndirectCount() : Bool {
-		#if (hlsdl && !hlvk && !macro)
-		return h3d.impl.GlDriver.hasMultiIndirectCount;
-		#else
-		return true;
-		#end
-	}
-
-	static function defaultNativeFormat() : h3d.mat.Data.TextureFormat {
-		#if (usesys && !hlvk && !hldx && !hlsdl && !usegl && !macro)
-		return haxe.GraphicsDriver.nativeFormat;
-		#else
-		return RGBA;
-		#end
-	}
+    static function defaultIndirectCount() : Bool return false;
 }

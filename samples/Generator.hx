@@ -21,6 +21,10 @@ class Generator {
 			Sys.setCwd(dir);
 			for( d in sys.FileSystem.readDirectory(dir) ) {
 				if( !StringTools.endsWith(d,".hxml") ) continue;
+				// Ignore previously generated targets whose templates were removed.
+				if( !StringTools.startsWith(d,f) ) continue;
+				var template = "__name" + d.substr(f.length);
+				if( !sys.FileSystem.exists(haxe.io.Path.join([cwd,"..","templates",template])) ) continue;
 				var name = d.substr(0,-5);
 				if( f != name ) name = f+"/"+name;
 				var pass = false;
