@@ -8,7 +8,7 @@ import h3d.mat.Data;
 class Pass {
 
 	public var name(default, null) : String;
-	var flags : Int;
+	var flags : Int = 0;
 	var passId : Int;
 	var bits : Int = 0;
 	var parentPass : Pass;

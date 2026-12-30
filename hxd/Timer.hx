@@ -25,7 +25,7 @@ class Timer {
 		the results for tmod/dt/fps over frames using the formula   dt = lerp(elapsedTime, dt, smoothFactor)
 		Default : 0 on HashLink, 0.95 on other platforms
 	**/
-	public static var smoothFactor = #if hl 0. #else 0.95 #end;
+	public static var smoothFactor = hxd.platform.Runtime.defaultTimerSmoothing;
 
 	/**
 		The last timestamp in which update() function was called.

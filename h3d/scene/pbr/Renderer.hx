@@ -995,9 +995,7 @@ class Renderer extends h3d.scene.Renderer {
 				}
 				if( k > 0 )
 					debugShadowMapIndex -= k;
-				#if hl
-				if( l != null && shadowMap != prev ) Sys.println("Debug light : " + l.name);
-				#end
+				if( l != null && shadowMap != prev ) hxd.platform.Runtime.debugLight("Debug light : " + l.name);
 			}
 			if( shadowMap == null )
 				shadowMap = h3d.mat.Texture.fromColor(0);
@@ -1124,66 +1122,6 @@ class Renderer extends h3d.scene.Renderer {
 	#end
 
 	#if editor
-	override function editProps() {
-		var props : RenderProps = props;
-		return new js.jquery.JQuery('
-			<div class="group" name="Renderer">
-			<dl>
-
-				<dt>Mode</dt>
-				<dd>
-					<select field="mode">
-						<option value="Pbr">PBR</option>
-						<option value="Env">Env</option>
-						<option value="MatCap">MatCap</option>
-						<option value="Debug">Debug</option>
-						<option value="Distortion">Distortion</option>
-						<option value="Performance">Performance</option>
-					</select>
-				</dd>
-
-				<div class="group" name="Tone Mapping">
-					<dt>Tone</dt>
-					<dd>
-						<select field="tone">
-							<option value="Linear">Linear</option>
-							<option value="Reinhard">Reinhard</option>
-							<option value="Filmic">Filmic</option>
-							<option value="KhronosNeutral">Khronos Neutral</option>
-						</select>
-					</dd>
-					<dt>Filmic a</dt><dd><input type="range" min="0" max="5" field="a"></dd>
-					<dt>Filmic b</dt><dd><input type="range" min="0" max="2" field="b"></dd>
-					<dt>Filmic c</dt><dd><input type="range" min="0" max="5" field="c"></dd>
-					<dt>Filmic d</dt><dd><input type="range" min="0" max="5" field="d"></dd>
-					<dt>Filmic e</dt><dd><input type="range" min="0" max="0.5" field="e"></dd>
-
-				</div>
-
-				<div class="group" name="Environment">
-					<dt>Env</dt>
-						<dd>
-							<select field="sky">
-								<option value="Hide">Hide</option>
-								<option value="Env">Show</option>
-								<option value="Specular">Show Specular</option>
-								<option value="Irrad">Show Irrad</option>
-								<option value="Background">Background Color</option>
-								<option value="CustomColor">Custom Color</option>
-							</select>
-						</dd>
-						'+(skyMode==CustomColor?'<dt>Sky Color</dt><dd><input type="color" field="skyColor"/></dd>':'')+'
-					<dt>Force direct discard</dt><dd><input type="checkbox" field="forceDirectDiscard"></dd>
-				</div>
-
-				<div class="group" name="Params">
-					<dt>Emissive</dt><dd><input type="range" min="0" max="2" field="emissive"></dd>
-					<dt>Occlusion</dt><dd><input type="range" min="0" max="2" field="occlusion"></dd>
-					<dt>Exposure</dt><dd><input type="range" min="-3" max="3" field="exposure"></dd>
-				</div>
-			</dl>
-			</div>
-		');
-	}
+	override function editProps() return hxd.platform.EditorProps.renderer(skyMode == CustomColor);
 	#end
 }

@@ -166,10 +166,8 @@ class BigTexture {
 	public function add( t : hxd.res.Image ) {
 		var tsize = t.getSize();
 		var q = allocPos(tsize.width,tsize.height);
-		#if !hl
-		if( t.getPixelFormat().match(S3TC(_)) )
+		if( !hxd.platform.Images.compressedAtlasPixels && t.getPixelFormat().match(S3TC(_)) )
 			throw "BigTexture does not support compressed textures on this platform for "+t.entry.path;
-		#end
 		if( q == null )
 			return null;
 		var e = new BigTextureElement(this, q, q.x / size, q.y / size, tsize.width / size, tsize.height / size);

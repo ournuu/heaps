@@ -2,6 +2,11 @@ package h3d.shader;
 
 class CascadeShadow extends hxsl.Shader {
 
+	public function new() {
+		super();
+		DYNAMIC_CASCADE_LOOPS = hxd.platform.Graphics.profile.dynamicCascadeLoops;
+	}
+
 	static var SRC = {
 		@:extends h3d.shader.ShadowSampling;
 
@@ -15,6 +20,7 @@ class CascadeShadow extends hxsl.Shader {
 		@const(2) var SAMPLING_MODE : Int;
 		@const var DEBUG : Bool;
 		@const var BLEND : Bool;
+		@const var DYNAMIC_CASCADE_LOOPS : Bool;
 
 		// ESM
 		@param var shadowPower : Float;
@@ -33,6 +39,35 @@ class CascadeShadow extends hxsl.Shader {
 		@param var cascadeViewProj : Mat3x4;
 		@param var cascadeTransitionFraction : Float;
 
+		function sampleCascade(i:Int, viewZ:Float) : Vec4 {
+			var shadowValue = 1.0;
+			var color = vec3(0);
+			var shadowPos0 = transformedPosition * cascadeViewProj;
+			var shadowPos = ( i == 0 ) ? shadowPos0 : cascadeShadowPos(shadowPos0, cascadeScales[i].xyz, cascadeOffsets[i].xyz);
+			shadowValue = sampleCascadeArray(cascadeShadowMaps, i, shadowPos, 0.0, pcfScale, shadowPower, transformedPosition, SAMPLING_MODE);
+			color = cascadeDebugs[i].rgb;
+
+			if( BLEND ) {
+				var blendFactor = cascadeBlendFactor(viewZ, cascadeScales[i].w, cascadeTransitionFraction);
+
+				if( blendFactor > 0.0 ) {
+					if( i < MAX_CASCADE_COUNT - 1 && i < cascadeCount - 1 ) {
+						var nextShadowPos = cascadeShadowPos(shadowPos0, cascadeScales[i + 1].xyz, cascadeOffsets[i + 1].xyz);
+						var nextShadow = sampleCascadeArray(cascadeShadowMaps, i + 1, nextShadowPos, 0.0, pcfScale, shadowPower, transformedPosition, SAMPLING_MODE);
+						shadowValue = nextShadow * blendFactor + shadowValue * (1 - blendFactor);
+
+						var nextColor = cascadeDebugs[i + 1].rgb;
+						color = nextColor * blendFactor + color * (1 - blendFactor);
+
+					} else {
+						shadowValue = blendFactor + shadowValue * (1 - blendFactor);
+						color = color * (1 - blendFactor);
+					}
+				}
+			}
+			return vec4(color, shadowValue);
+		}
+
 		function fragment() {
 			if( enable ) {
 				var shadowValue = 1.0;
@@ -41,38 +76,22 @@ class CascadeShadow extends hxsl.Shader {
 				var viewZ = (transformedPosition * camera.view.mat3x4()).z;
 
 				var shouldContinue = true;
-				#if (hldx || dx12)
-				for( i in 0...cascadeCount ) {
-				#else
-				@unroll for( i in 0...MAX_CASCADE_COUNT )
-				if( i < cascadeCount) {
-				#end
-					if( shouldContinue && viewZ <= cascadeScales[i].w ) {
-						shouldContinue = false;
-
-						var shadowPos0 = transformedPosition * cascadeViewProj;
-						var shadowPos = ( i == 0 ) ? shadowPos0 : cascadeShadowPos(shadowPos0, cascadeScales[i].xyz, cascadeOffsets[i].xyz);
-						shadowValue = sampleCascadeArray(cascadeShadowMaps, i, shadowPos, 0.0, pcfScale, shadowPower, transformedPosition, SAMPLING_MODE);
-						color = cascadeDebugs[i].rgb;
-
-						if( BLEND ) {
-							var blendFactor = cascadeBlendFactor(viewZ, cascadeScales[i].w, cascadeTransitionFraction);
-
-							if( blendFactor > 0.0 ) {
-								if( i < MAX_CASCADE_COUNT - 1 && i < cascadeCount - 1 ) {
-									var nextShadowPos = cascadeShadowPos(shadowPos0, cascadeScales[i + 1].xyz, cascadeOffsets[i + 1].xyz);
-									var nextShadow = sampleCascadeArray(cascadeShadowMaps, i + 1, nextShadowPos, 0.0, pcfScale, shadowPower, transformedPosition, SAMPLING_MODE);
-									shadowValue = nextShadow * blendFactor + shadowValue * (1 - blendFactor);
-
-									var nextColor = cascadeDebugs[i + 1].rgb;
-									color = nextColor * blendFactor + color * (1 - blendFactor);
-
-								} else {
-									shadowValue = blendFactor + shadowValue * (1 - blendFactor);
-									color = color * (1 - blendFactor);
-								}
-							}
+				if( DYNAMIC_CASCADE_LOOPS ) {
+					for( i in 0...cascadeCount ) {
+						if( shouldContinue && viewZ <= cascadeScales[i].w ) {
+							shouldContinue = false;
+							var result = sampleCascade(i,viewZ);
+							shadowValue = result.w;
+							color = result.rgb;
 						}
+					}
+				} else {
+					@unroll for( i in 0...MAX_CASCADE_COUNT )
+					if( i < cascadeCount && shouldContinue && viewZ <= cascadeScales[i].w ) {
+						shouldContinue = false;
+						var result = sampleCascade(i,viewZ);
+						shadowValue = result.w;
+						color = result.rgb;
 					}
 				}
 

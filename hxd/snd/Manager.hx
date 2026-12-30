@@ -100,13 +100,7 @@ class Manager {
 
 	private function new() {
 		try {
-			#if usesys
-			driver = new haxe.AudioTypes.SoundDriver();
-			#elseif (js && !useal)
-			driver = new hxd.snd.webaudio.Driver();
-			#else
-			driver = new hxd.snd.openal.Driver();
-			#end
+			driver = hxd.platform.Audio.createDriver();
 		} catch(e : String) {
 			driver = null;
 		}
@@ -674,21 +668,9 @@ class Manager {
 
 	function checkTargetFormat(dat : hxd.snd.Data, forceMono = false) {
 
-		targetRate = dat.samplingRate;
-		#if (!usesys && !hlopenal && (!js || useal))
-		// perform resampling to nativechannel frequency
-		targetRate = hxd.snd.openal.Emulator.NATIVE_FREQ;
-		#end
+		targetRate = hxd.platform.Audio.samplingRate(dat.samplingRate);
 		targetChannels = forceMono || dat.channels == 1 ? 1 : 2;
-		targetFormat   = switch (dat.sampleFormat) {
-			case UI8 : UI8;
-			case I16 : I16;
-			#if js
-			case F32 : F32;
-			#else
-			case F32 : I16;
-			#end
-		}
+		targetFormat = hxd.platform.Audio.sampleFormat(dat.sampleFormat);
 		return targetChannels == dat.channels && targetFormat == dat.sampleFormat && targetRate == dat.samplingRate;
 	}
 

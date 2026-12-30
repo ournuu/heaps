@@ -47,12 +47,7 @@ class RenderContext {
 	}
 
 	public static inline function fillIntParam( v:Int, pos: Int, out : hxsl.Shader.ShaderParamBuffer ){
-		#if js
-		var view = new hxd.impl.TypedArray.Uint32Array(out.buffer);
-		view[pos] = v;
-		#else
-		out[pos] = haxe.io.FPHelper.i32ToFloat(v);
-		#end
+		hxd.platform.Memory.writeIntBits(out,pos,v);
 	}
 
 
@@ -207,11 +202,7 @@ class RenderContext {
 	}
 
 	inline function getPtr( data : h3d.shader.Buffers.ShaderBufferData ) {
-		#if hl
-		return (hl.Bytes.getArray((cast data : Array<Single>)) : hl.BytesAccess<hl.F32>);
-		#else
-		return data;
-		#end
+		return hxd.platform.Memory.shaderAccess(data);
 	}
 
 	public inline function getParamValue( p : hxsl.RuntimeShader.AllocParam, shaders : hxsl.ShaderList, opt = false ) : Dynamic {

@@ -16,11 +16,7 @@ enum abstract ImageFormat(Int) {
 	public var useLoadBitmap(get, never):Bool;
 
 	inline function get_useLoadBitmap() {
-		#if hl
-		return false;
-		#else
-		return this == Jpg.toInt();
-		#end
+		return this == Jpg.toInt() && hxd.platform.Images.jpegNeedsBitmap;
 	}
 
 	inline function toInt()
@@ -317,28 +313,7 @@ class Image extends Resource {
 			index = 0;
 		switch (getInfo().dataFormat) {
 			case Png:
-				var bytes = getData(); // using getTmpBytes cause bug in E2
-				#if hl
-				if (fmt == null)
-					fmt = inf.pixelFormat;
-				pixels = decodePNG(bytes, inf.width, inf.height, fmt);
-				if (pixels == null)
-					throw "Failed to decode PNG " + entry.path;
-				#else
-				var png = new format.png.Reader(new haxe.io.BytesInput(bytes));
-				png.checkCRC = false;
-				pixels = Pixels.alloc(inf.width, inf.height, inf.pixelFormat);
-				var pdata = png.read();
-				switch (inf.pixelFormat) {
-					case BGRA:
-						format.png.Tools.extract32(pdata, pixels.bytes, false);
-					case R16U, RG16U, RGB16U, RGBA16U:
-						format.png.Tools.extract(pdata, pixels.bytes, inf.pixelFormat == RGBA16U && format.png.Tools.getHeader(pdata)
-							.color.match(ColTrue(false)));
-					default:
-						throw "No support to decode " + inf.pixelFormat + " on this platform (" + entry.path + ")";
-				}
-				#end
+				pixels = hxd.platform.Images.decodePng(getData(), inf, fmt, entry.path);
 			case Gif:
 				var bytes = getData();
 				var gif = new format.gif.Reader(new haxe.io.BytesInput(bytes)).read();
@@ -347,19 +322,7 @@ class Image extends Resource {
 				else
 					pixels = new Pixels(inf.width, inf.height, format.gif.Tools.extractFullBGRA(gif, 0), BGRA);
 			case Jpg:
-				var bytes = getData();
-				#if hl
-				if (fmt == null)
-					fmt = inf.pixelFormat;
-				pixels = decodeJPG(bytes, inf.width, inf.height, fmt);
-				if (pixels == null)
-					throw "Failed to decode JPG " + entry.path;
-				#else
-				if (inf.pixelFormat != BGRA)
-					throw "No support to decode " + inf.pixelFormat + " on this platform (" + entry.path + ")";
-				var p = try NanoJpeg.decode(bytes) catch (e:Dynamic) throw "Failed to decode JPG " + entry.path + " (" + e + ")";
-				pixels = new Pixels(p.width, p.height, p.pixels, BGRA);
-				#end
+				pixels = hxd.platform.Images.decodeJpg(getData(), inf, fmt, entry.path);
 			case Tga:
 				var bytes = getData();
 				var r = new format.tga.Reader(new haxe.io.BytesInput(bytes)).read();
@@ -370,14 +333,7 @@ class Image extends Resource {
 				if (fmt == RGBA) {
 					pixels = hxd.Pixels.alloc(w, h, RGBA);
 					var bytes = pixels.bytes;
-					#if hl
-					var bytes:hl.Bytes = bytes;
-					inline function set(i, c)
-						bytes.setI32(i << 2, c);
-					#else
-					inline function set(i, c)
-						bytes.setInt32(i << 2, c);
-					#end
+					inline function set(i:Int, c:Int) hxd.platform.Memory.writeI32(bytes, i << 2, c);
 					for (i in 0...w * h) {
 						var c = r.imageData[i];
 						c = (c >>> 24) | (c << 8);
@@ -455,62 +411,6 @@ class Image extends Resource {
 		return pixels;
 	}
 
-	#if hl
-	static function decodeJPG(src:haxe.io.Bytes, width:Int, height:Int, requestedFmt:hxd.PixelFormat) {
-		var outFmt = requestedFmt;
-		var ifmt:format.hl.Native.PixelFormat = switch (requestedFmt) {
-			case RGBA: RGBA;
-			case BGRA: BGRA;
-			case ARGB: ARGB;
-			default:
-				outFmt = BGRA;
-				BGRA;
-		};
-		var dst = haxe.io.Bytes.alloc(width * height * 4);
-		if (!format.hl.Native.decodeJPG(src.getData(), src.length, dst.getData(), width, height, width * 4, ifmt, 0))
-			return null;
-		var pix = new hxd.Pixels(width, height, dst, outFmt);
-		return pix;
-	}
-
-	static function decodePNG(src:haxe.io.Bytes, width:Int, height:Int, requestedFmt:hxd.PixelFormat) {
-		var outFmt = requestedFmt;
-		var ifmt:format.hl.Native.PixelFormat = switch (requestedFmt) {
-			case RGBA: RGBA;
-			case BGRA: BGRA;
-			case ARGB: ARGB;
-			case R16U: cast 12;
-			case RGB16U: cast 13;
-			case RGBA16U: cast 14;
-			case RG16U: cast 15;
-			default:
-				outFmt = BGRA;
-				BGRA;
-		};
-		var stride = 4; // row_stride is the step, in png_byte or png_uint_16 units	as appropriate, between adjacent rows
-		var pxsize = 4;
-		switch (outFmt) {
-			case R16U:
-				stride = 1;
-				pxsize = 2;
-			case RG16U:
-				stride = 2;
-				pxsize = 4;
-			case RGB16U:
-				stride = 3;
-				pxsize = 6;
-			case RGBA16U:
-				stride = 4;
-				pxsize = 8;
-			default:
-		}
-		var dst = haxe.io.Bytes.alloc(width * height * pxsize);
-		if (!format.hl.Native.decodePNG(src.getData(), src.length, dst.getData(), width, height, width * stride, ifmt, 0))
-			return null;
-		var pix = new hxd.Pixels(width, height, dst, outFmt);
-		return pix;
-	}
-	#end
 
 	public function toBitmap():hxd.BitmapData {
 		getInfo();

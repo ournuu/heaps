@@ -38,17 +38,7 @@ class MaterialDatabase {
 
 	function saveData( model : hxd.res.Resource, data : Dynamic ) {
 		var file = getFilePath(model);
-		#if ((sys || nodejs) && !usesys)
-		var fs = Std.downcast(hxd.res.Loader.currentInstance.fs, hxd.fs.LocalFileSystem);
-		if( fs != null && !haxe.io.Path.isAbsolute(file) )
-			file = fs.baseDir + file;
-		if( data == null )
-			(try sys.FileSystem.deleteFile(file) catch( e : Dynamic ) {});
-		else
-			sys.io.File.saveContent(file, haxe.Json.stringify(data, "\t"));
-		#else
-		throw "Can't save material props database " + file;
-		#end
+		hxd.platform.Files.saveProperties(file,data,data == null,"material");
 	}
 
 	public function loadMatProps( material : Material, setup : MaterialSetup ) {

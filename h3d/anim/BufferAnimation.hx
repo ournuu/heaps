@@ -47,7 +47,7 @@ class BufferObject extends AnimatedObject {
 class BufferAnimation extends Animation {
 
 	var syncFrame : Float;
-	var data : #if hl hl.BytesAccess<hl.F32> #else hxd.impl.TypedArray.Float32Array #end;
+	var data : hxd.platform.Memory.FloatAccess;
 	var stride : Int;
 
 	public function new(name,frame,sampling) {

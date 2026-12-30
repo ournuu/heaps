@@ -7,13 +7,10 @@ class PbrMaterialSetup extends MaterialSetup {
 	}
 
 	override function createRenderer() : h3d.scene.Renderer {
-		#if js
-		// fallback to default renderer (prevent errors)
-		if( !h3d.Engine.getCurrent().driver.hasFeature(ShaderModel3) ) {
-			js.Browser.console.log("Could not initialize PBR Driver: WebGL2 required");
+		if( hxd.platform.Graphics.profile.checkPbrShaderModel && !h3d.Engine.getCurrent().driver.hasFeature(ShaderModel3) ) {
+			hxd.platform.Runtime.print("Could not initialize PBR Driver: advanced shader support required");
 			return super.createRenderer();
 		}
-		#end
 		return new h3d.scene.pbr.Renderer(h3d.scene.pbr.Environment.getDefault());
 	}
 

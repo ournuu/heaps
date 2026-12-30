@@ -283,27 +283,8 @@ class Material extends BaseMaterial {
 			getPass("shadow").culling = mainPass.culling;
 	}
 
-	#if (editor && js)
-	override function editProps() {
-		return new js.jquery.JQuery('
-			<dl>
-				<dt>Kind</dt>
-				<dd>
-					<select field="kind">
-						<option value="Opaque">Opaque</option>
-						<option value="Alpha">Alpha</option>
-						<option value="AlphaKill">AlphaKill</option>
-						<option value="Add">Add</option>
-						<option value="SoftAdd">SoftAdd</option>
-						<option value="Hidden">Hidden</option>
-					</select>
-				</dd>
-				<dt>Shadows</dt><dd><input type="checkbox" field="shadows"/></dd>
-				<dt>Culling</dt><dd><input type="checkbox" field="culling"/></dd>
-				<dt>Light</dt><dd><input type="checkbox" field="light"/></dd>
-			</dl>
-		');
-	}
+	#if editor
+	override function editProps() return hxd.platform.EditorProps.material();
 	#end
 
 	/*

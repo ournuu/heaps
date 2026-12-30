@@ -205,10 +205,8 @@ class BigPrimitive extends Primitive {
 		var sr = Math.sin(rotation);
 		var pos = bufPos;
 		var tmpBuf = tmpBuf;
-		#if hl
-		var buf : hl.BytesAccess<hxd.impl.Float32> = hl.Bytes.getArray(buf.getNative());
-		var tmpBuf : hl.BytesAccess<hxd.impl.Float32> = hl.Bytes.getArray(tmpBuf.getNative());
-		#end
+		var buf = hxd.platform.Memory.floatAccess(buf);
+		var tmpBuf = hxd.platform.Memory.floatAccess(tmpBuf);
 		for( i in 0...nvert ) {
 			inline function add(v) tmpBuf[pos++] = v;
 

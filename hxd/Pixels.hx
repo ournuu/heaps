@@ -181,34 +181,7 @@ class Pixels {
 		default:
 			invalidFormat();
 		}
-		var p = offset;
-		if( mask == 0 ) {
-			#if hl
-			var bytes = @:privateAccess bytes.b;
-			for( i in 0...width * height ) {
-				bytes.setI32(p, color);
-				p += 4;
-			}
-			#else
-			for( i in 0...width * height ) {
-				bytes.setInt32(p, color);
-				p += 4;
-			}
-			#end
-		} else {
-			#if hl
-			var bytes = @:privateAccess bytes.b;
-			for( i in 0...width * height ) {
-				bytes.setI32(p, color | (bytes.getI32(p) & mask));
-				p += 4;
-			}
-			#else
-			for( i in 0...width * height ) {
-				bytes.setInt32(p, color | (bytes.getInt32(p) & mask));
-				p += 4;
-			}
-			#end
-		}
+		hxd.platform.Memory.fillPixels(bytes,offset,width*height,color,mask);
 	}
 
 	public function toVector() : haxe.ds.Vector<Int> {
@@ -393,18 +366,13 @@ class Pixels {
 		case [S3TC(a),S3TC(b)] if( a == b ):
 			// nothing
 
-		#if (hl && hl_ver >= "1.10")
-		case [S3TC(ver),_]:
-			if( (width|height)&3 != 0 ) throw "Texture size should be 4x4 multiple";
-			var out = haxe.io.Bytes.alloc(width * height * 4);
-			if( !std.format.hl.Native.decodeDXT((this.bytes:hl.Bytes).offset(this.offset), out, width, height, ver) )
-				throw "Failed to decode DDS";
+		case [S3TC(ver),_] if( hxd.platform.Images.supportsDxtDecode ):
+			var out = hxd.platform.Images.decodeDxt(this.bytes,offset,width,height,ver);
 			offset = 0;
 			this.bytes = out;
 			innerFormat = RGBA;
 			convert(target);
 			return;
-		#end
 
 		case [_, S3TC(1)] if( width == 1 && height == 1):
 			var out = haxe.io.Bytes.alloc(8);

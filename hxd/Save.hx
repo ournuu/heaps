@@ -63,14 +63,7 @@ class Save {
 		**Note:** This method is an utility method, to load data use `hxd.Save.load`
 	**/
 	@:noCompletion public static dynamic function readSaveData( name : String ) : String {
-		#if sys
-		return sys.io.File.getContent(name+".sav");
-		#elseif js
-		return js.Browser.window.localStorage.getItem(name);
-		#else
-		throw "Not implemented";
-		return null;
-		#end
+		return hxd.platform.Storage.read(name);
 	}
 
 	/**
@@ -79,13 +72,7 @@ class Save {
 		**Note:** This method is an utility method, to save data use `hxd.Save.save`
 	**/
 	@:noCompletion public static dynamic function writeSaveData( name : String, data : String ) {
-		#if sys
-		sys.io.File.saveContent(name+".sav", data);
-		#elseif js
-		js.Browser.window.localStorage.setItem(name, data);
-		#else
-		throw "Not implemented";
-		#end
+		hxd.platform.Storage.write(name,data);
 	}
 
 	/**
@@ -93,11 +80,7 @@ class Save {
 		Override this method when using custom save lookup.
 	**/
 	public dynamic static function delete( name = "save" ) {
-		#if sys
-		try sys.FileSystem.deleteFile(name+".sav") catch( e : Dynamic ) {}
-		#elseif js
-		try js.Browser.window.localStorage.removeItem(name) catch( e : Dynamic ) {}
-		#end
+		hxd.platform.Storage.delete(name);
 	}
 
 	/**

@@ -102,6 +102,9 @@ class Cache {
 		var s = createLinkShader(key, vars, vertexOutputName);
 		shader = std.Type.createEmptyInstance(Shader);
 		@:privateAccess shader.shader = s;
+		@:privateAccess shader.priority = 0;
+		@:privateAccess shader.constBits = 0;
+		@:privateAccess shader.constModified = false;
 		linkShaders.set(key, shader);
 		@:privateAccess shader.updateConstantsFinal(null);
 		return shader;
@@ -274,24 +277,7 @@ class Cache {
 
 		#if shader_debug_dump
 		var shaderId = @:privateAccess RuntimeShader.UID;
-		#if ( js && !sys && !hxnodejs )
-		if( shaderId == 0 ) js.Syntax.code("window.shaders_debug_dump = [];");
-		js.Syntax.code("window.shaders_debug_dump[{0}] = '';", shaderId);
-		var dbg: { writeString: String->Void, close:Void->Void } = {
-			writeString: (str: String) -> { js.Syntax.code("window.shaders_debug_dump[{0}] += {1}", shaderId, str); },
-			close: () -> {}
-		};
-		#else
-		if( shaderId == 0 ) {
-			try sys.FileSystem.createDirectory("shaders") catch( e : Dynamic ) {};
-			#if !keep_old_shader_dumps
-			for( f in sys.FileSystem.readDirectory("shaders") )
-				if( StringTools.endsWith(f, "_dump.c") )
-					try sys.FileSystem.deleteFile("shaders/" + f) catch( e : Dynamic ) {};
-			#end
-		}
-		var dbg = sys.io.File.write("shaders/"+shaderId+"_dump.c");
-		#end
+		var dbg = hxd.platform.Files.openShaderDump(shaderId);
 		var oldTrace = haxe.Log.trace;
 		haxe.Log.trace = function(msg,?pos) dbg.writeString(haxe.Log.formatOutput(msg,pos)+"\n");
 		if( dbg != null ) {

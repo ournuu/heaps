@@ -312,11 +312,7 @@ class SharedShader {
 			applyChanges(data);
 		} catch( e : hxsl.Ast.Error ) {
 			var line = file.getText().substr(0,e.pos.min).split("\n").length;
-			#if sys
-			Sys.println(e.pos.file+":"+line+": "+e.msg);
-			#else
-			haxe.Log.trace(e.msg,{ methodName: null, className: null, fileName : e.pos.file, lineNumber : line });
-			#end
+			hxd.platform.Runtime.reportShaderError(e.msg,e.pos.file,line);
 			return;
 		}
 	}
@@ -356,11 +352,7 @@ class SharedShader {
 		#else
 		var parser = new hscript.Parser();
 		var m = try parser.parseModule(text,fs.path) catch( e : hscript.Expr.Error ) {
-			#if sys
-			Sys.println(hscript.Printer.errorToString(e));
-			#else
-			trace(hscript.Printer.errorToString(e));
-			#end
+			hxd.platform.Runtime.print(hscript.Printer.errorToString(e));
 			return null;
 		}
 		var clName = name.split(".").pop();
@@ -390,10 +382,7 @@ class SharedShader {
 	#end
 
 	public static function compactMem<T>( mem : T ) {
-		#if (hl && heaps_compact_mem)
-		mem = hl.Api.compact(mem, null, 0, null);
-		#end
-		return mem;
+		return hxd.platform.Runtime.compact(mem);
 	}
 
 }

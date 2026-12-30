@@ -17,19 +17,6 @@ private class TargetTmp {
 	}
 }
 
-#if js
-// ObjectMap can't key strings in ES5 : native Map compares strings by value
-private abstract ResCache(js.lib.Map<{},Dynamic>) {
-	public inline function new() this = new js.lib.Map();
-	public inline function get( k : {} ) : Dynamic return this.get(k);
-	public inline function set( k : {}, v : Dynamic ) this.set(k, v);
-	public inline function exists( k : {} ) return this.has(k);
-	public inline function remove( k : {} ) return this.delete(k);
-	public inline function iterator() return this.iterator();
-}
-#else
-private typedef ResCache = Map<{},Dynamic>;
-#end
 
 enum DepthBinding {
 	ReadWrite;
@@ -83,7 +70,7 @@ class Engine {
 	var inRender = false;
 	public var shaderFailed(default, null) = false;
 	public var ready(default,null) = false;
-	@:allow(hxd.res) var resCache = new ResCache();
+	@:allow(hxd.res) var resCache = new hxd.platform.ResourceCache();
 
 	public static var SOFTWARE_DRIVER = false;
 	public static var ANTIALIASING = 0;
@@ -103,27 +90,7 @@ class Engine {
 		lastTime = haxe.Timer.stamp();
 		window.addResizeEvent(onWindowResize);
 		setCurrent();
-		#if macro
-		driver = new h3d.impl.NullDriver();
-		#elseif (js && dx12)
-		driver = h3d.impl.DX12Driver.inst ?? new h3d.impl.DX12Driver();
-		#elseif hlvk
-		driver = new h3d.impl.VulkanDriver();
-		#elseif (js || hlsdl || usegl)
-		#if js
-		driver = js.Browser.supported ? new h3d.impl.GlDriver(antiAlias) : new h3d.impl.NullDriver();
-		#else
-		driver = new h3d.impl.GlDriver(antiAlias);
-		#end
-		#elseif (hldx && dx12)
-		driver = new h3d.impl.DX12Driver();
-		#elseif hldx
-		driver = new h3d.impl.DirectXDriver();
-		#elseif usesys
-		driver = new haxe.GraphicsDriver(antiAlias);
-		#else
-		#if sys Sys.println #else trace #end("No output driver available." #if hl + " Compile with -lib hlsdl or -lib hldx" #end);
-		#end
+		driver = hxd.platform.Graphics.createDriver(antiAlias);
 	}
 
 	static var CURRENT : Engine = null;
@@ -349,9 +316,7 @@ class Engine {
 		dispatches = 0;
 		targetStack = null;
 		needFlushTarget = currentTargetTex != null;
-		#if (usesys && !macro)
-		haxe.System.beginFrame();
-		#end
+		hxd.platform.Runtime.beginFrame();
 		mem.beginFrame();
 		driver.upscaling.latencyMarker(SimulationEnd);
 		driver.begin(hxd.Timer.frameCount);

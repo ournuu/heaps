@@ -33,10 +33,7 @@ class Style extends domkit.CssStyle {
 
 	public function load( r : hxd.res.Resource, watchChanges = true, isVariablesDef = false ) {
 		if( watchChanges ) r.watch(function() {
-			#if (sys || nodejs)
-			var fs = Std.downcast(hxd.res.Loader.currentInstance.fs, hxd.fs.LocalFileSystem);
-			if( fs != null ) fs.clearCache();
-			#end
+			hxd.platform.Files.invalidateLocalCache();
 			onChange();
 		});
 		for( r2 in resources )
@@ -132,7 +129,7 @@ class Style extends domkit.CssStyle {
 			refreshErrors();
 		};
 		domkit.Interp.onError = function(msg) {
-			#if sys Sys.println(msg); #end
+			hxd.platform.Runtime.printNative(msg);
 			if( errors.indexOf(msg) < 0 )
 				errors.push(msg);
 			refreshErrors();
@@ -674,13 +671,7 @@ class Style extends domkit.CssStyle {
 					var f = find(files, f -> f.name == vs.pos.file);
 					if (f != null) {
 						var res = find(resources, r -> r.name == f.name);
-						var resDir = "";
-						#if (sys || nodejs)
-						var entry = Std.downcast(res?.entry, hxd.fs.LocalFileSystem.LocalEntry);
-						if (entry != null && @:privateAccess entry.file.lastIndexOf("/") > 0) {
-							resDir = @:privateAccess entry.file.substr(0, entry.file.lastIndexOf("/"));
-						}
-						#end
+						var resDir = hxd.platform.Files.localResourceDirectory(res?.entry);
 						var pos = getPos(f, vs.pos.pmin);
 						var s = "" + pos.line;
 						if (pos.file == null)

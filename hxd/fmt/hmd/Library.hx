@@ -46,9 +46,6 @@ class Library {
 	var cachedSkin : Map<String, h3d.anim.Skin>;
 	var cachedMaterials : Array<h3d.mat.Material>;
 
-	#if (sys || nodejs)
-	static var defaultModelConfigs : Map<String, h3d.prim.ModelDatabase.ModelProps> = new Map();
-	#end
 
 	public function new(res,  header) {
 		this.resource = res;
@@ -264,11 +261,7 @@ class Library {
 				}
 				buf.indexes[i] = rid - 1;
 			}
-			#if neko
-			buf.vertexes = haxe.ds.Vector.fromArrayCopy(vertexes.getNative());
-			#else
-			buf.vertexes = haxe.ds.Vector.fromData(vertexes.getNative());
-			#end
+			buf.vertexes = hxd.platform.Memory.floatVector(vertexes);
 		}
 
 		return buf;
@@ -628,16 +621,7 @@ class Library {
 		var data = haxe.io.Bytes.alloc(count * 4);
 		entry.readFull(data,header.dataPosition + a.dataPosition,data.length);
 
-		#if hl
-		b.setData(data, stride);
-		#elseif js
-		b.setData(new hxd.impl.TypedArray.Float32Array(@:privateAccess data.b.buffer), stride);
-		#else
-		var v = new hxd.impl.TypedArray.Float32Array(count);
-		for( i in 0...count )
-			v[i] = data.getFloat(i << 2);
-		b.setData(v, stride);
-		#end
+		b.setData(hxd.platform.Memory.floatsFromBytes(data,count), stride);
 
 		return b;
 	}

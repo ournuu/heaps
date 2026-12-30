@@ -138,17 +138,7 @@ class ModelDatabase {
 		else
 			Reflect.setField(rootData, key, data);
 
-		#if ((sys || nodejs) && !usesys)
-		var fs = Std.downcast(hxd.res.Loader.currentInstance.fs, hxd.fs.LocalFileSystem);
-		if( fs != null && !haxe.io.Path.isAbsolute(file) )
-			file = fs.baseDir + file;
-		if( rootData == null || Reflect.fields(rootData).length == 0 )
-			(try sys.FileSystem.deleteFile(file) catch( e : Dynamic ) {});
-		else
-			sys.io.File.saveContent(file, haxe.Json.stringify(rootData, "\t"));
-		#else
-		throw "Can't save model props database " + file;
-		#end
+		hxd.platform.Files.saveProperties(file,rootData,rootData == null || Reflect.fields(rootData).length == 0,"model");
 	}
 
 

@@ -16,13 +16,7 @@ class LoadingScene extends h2d.Scene {
 			return;
 		lastPresentTime = time;
 
-	#if usesys
-		haxe.System.emitEvents(@:privateAccess hxd.Window.inst.event);
-	#elseif hldx
-		dx.Loop.processEvents(@:privateAccess hxd.Window.inst.onEvent);
-	#elseif hlsdl
-		sdl.Sdl.processEvents(@:privateAccess hxd.Window.inst.onEvent);
-	#end
+		hxd.platform.Runtime.pollEvents();
 
 		if ( renderTarget.width != engine.width || renderTarget.height != engine.height) {
 			renderTarget.dispose();

@@ -924,10 +924,7 @@ class GlslOut {
 
 	public static function compile( s : ShaderData ) {
 		var out = new GlslOut();
-		#if js
-		out.glES = 1;
-		out.version = 100;
-		#end
+		if( hxd.platform.Graphics.profile.glslES ) { out.glES = 1; out.version = 100; }
 		return out.run(s);
 	}
 

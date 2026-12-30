@@ -1,7 +1,7 @@
 package hxsl;
 using hxsl.Ast;
 
-typedef ShaderParamBuffer = #if hl hl.BytesAccess<hl.F32> #else h3d.shader.Buffers.ShaderBufferData #end;
+typedef ShaderParamBuffer = hxd.platform.Memory.FloatAccess;
 
 @:autoBuild(hxsl.Macros.buildShader())
 class Shader {
@@ -9,20 +9,15 @@ class Shader {
 	public var priority(default,null) : Int = 0;
 	var shader : SharedShader;
 	var instance : SharedShader.ShaderInstance;
-	var constBits : Int;
-	var constModified : Bool;
+	var constBits : Int = 0;
+	var constModified : Bool = false;
 
 	public function new() {
 		initialize();
 	}
 
 	static inline function getClassShader( cl : Dynamic ) : SharedShader {
-		#if js
-		// ES6 classes inherit static fields : only use the shader built for this class
-		return js.lib.Object.prototype.hasOwnProperty.call(cl, "_SHADER") ? cl._SHADER : null;
-		#else
-		return cl._SHADER;
-		#end
+		return hxd.platform.Runtime.ownStaticShader(cl);
 	}
 
 	function initialize() {

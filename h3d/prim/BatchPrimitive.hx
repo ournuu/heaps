@@ -162,13 +162,7 @@ class BatchPrimitive extends MeshPrimitive {
 		subPart.indexCounts = [];
 		for ( model in levels ) {
 			var cpuBuf = model.getCPUBuffer();
-			#if hl
-			var vertices = @:privateAccess new haxe.io.Bytes(hl.Bytes.getArray(cpuBuf.getNative()), cpuBuf.length * 4);
-			#else
-			var vertices = haxe.io.Bytes.alloc(cpuBuf.length * 4);
-			for ( i in 0...cpuBuf.length )
-				vertices.setFloat(i<<2, cpuBuf[i]);
-			#end
+			var vertices = hxd.platform.Memory.floatsToBytes(cpuBuf);
 
 			var vByteSize = model.vertexCount() * vertexFormat.strideBytes;
 			if ( vBytes == null )

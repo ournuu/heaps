@@ -42,11 +42,7 @@ class Reader {
 			var scanLine = haxe.io.Bytes.alloc(scanLen);
 			var widthBE = (width >> 8) | ((width & 0xFF) << 8);
 
-			#if hl
-			var data : hl.Bytes = data;
-			#elseif js
-			var data = new js.lib.Float32Array(data.getData());
-			#end
+			var writer = new hxd.platform.Memory.FloatWriter(data);
 
 			for( y in 0...height ) {
 				var h = bytes.getInt32(dataPos);
@@ -72,14 +68,7 @@ class Reader {
 				}
 				var pos = y * width * 16;
 				inline function output( v : Float ) {
-					#if hl
-					data.setF32(pos,v);
-					#elseif js
-					// Pos is in bytes, but Float32Array index 32bits values
-					data[pos >> 2] = v;
-					#else
-					data.setFloat(pos, v);
-					#end
+					writer.set(pos,v);
 					pos += 4;
 				}
 				for( x in 0...width ) {

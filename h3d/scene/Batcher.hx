@@ -655,11 +655,7 @@ class Batcher extends h3d.scene.Object {
 				p = p.next;
 			}
 		}
-		#if (sys || nodejs)
-		sys.io.File.saveContent(path, sb.toString());
-		#else
-		trace(sb.toString());
-		#end
+		hxd.platform.Files.dumpText(path,sb.toString());
 	}
 
 	override function onRemove() {
@@ -1652,17 +1648,7 @@ private class EmitData {
 			instancesData.grow((minInstanceDataSize >> 1) * 3);
 
 		var instanceDataStart = instanceID * instanceDataStride;
-		#if hl
-		var instanceByteStride = instanceDataStride * 4;
-		var instanceByteStart = instanceID * instanceByteStride;
-		var dst = hl.Bytes.getArray(instancesData.getNative());
-		var src = hl.Bytes.getArray(shaderData.data.getNative());
-		dst.blit(instanceByteStart, src, 0, instanceByteStride);
-		#else
-		var data = shaderData.data;
-		for ( i in 0...instanceDataStride )
-			instancesData[instanceDataStart + i] = data[i];
-		#end
+		hxd.platform.Memory.blitFloats(instancesData,instanceDataStart,shaderData.data,0,instanceDataStride);
 
 		var bp = batchPass;
 		if ( bp.modelViewPos >= 0 )

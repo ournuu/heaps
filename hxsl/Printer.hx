@@ -11,11 +11,7 @@ class Printer {
 	}
 
 	inline function add( s : String ) {
-		#if hl
-		@:privateAccess buffer.__add(s.bytes, 0, s.length << 1);
-		#else
-		buffer.add(s);
-		#end
+		hxd.platform.Memory.appendString(buffer,s);
 	}
 
 	public function shaderString( s : ShaderData ) {

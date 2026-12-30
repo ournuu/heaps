@@ -54,18 +54,18 @@ class RuntimeShaderData {
 	public var data : Ast.ShaderData;
 	public var code : String;
 	public var params : AllocParam;
-	public var paramsSize : Int;
+	public var paramsSize : Int = 0;
 	public var globals : AllocGlobal;
-	public var globalsSize : Int;
+	public var globalsSize : Int = 0;
 	public var textures : AllocParam;
-	public var texturesCount : Int;
+	public var texturesCount : Int = 0;
 	public var buffers : AllocParam;
-	public var bufferCount : Int;
-	public var globalsTexHandleCount : Int;
-	public var globalsBufHandleCount : Int;
-	public var paramsTexHandleCount : Int;
-	public var paramsBufHandleCount : Int;
-	public var hasBindless : Bool;
+	public var bufferCount : Int = 0;
+	public var globalsTexHandleCount : Int = 0;
+	public var globalsBufHandleCount : Int = 0;
+	public var paramsTexHandleCount : Int = 0;
+	public var paramsBufHandleCount : Int = 0;
+	public var hasBindless : Bool = false;
 	public function new() {
 	}
 }

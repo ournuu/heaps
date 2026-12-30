@@ -13,12 +13,8 @@ class Texture {
 	/**
 		The default texture color format
 	**/
-	public static var nativeFormat(default,never) : TextureFormat =
-		#if (usesys && !hlvk && !hldx && !hlsdl && !usegl && !macro)
-			haxe.GraphicsDriver.nativeFormat
-		#else
-			RGBA
-		#end;
+	public static var nativeFormat(get,never) : TextureFormat;
+	static inline function get_nativeFormat() return hxd.platform.Graphics.profile.nativeTextureFormat;
 	public static var TRILINEAR_FILTERING_ENABLED : Bool = true;
 	public static var DEFAULT_WRAP : Wrap = Clamp;
 
@@ -33,7 +29,7 @@ class Texture {
 	public var format(default, null) : TextureFormat;
 
 	var lastFrame(default,set) : Int;
-	var bits : Int;
+	var bits : Int = 0;
 	var waitLoads : Array<Void -> Void>;
 	@:bits(bits) public var mipMap : MipMap;
 	@:bits(bits) public var filter : Filter;
@@ -300,7 +296,7 @@ class Texture {
 	public function clear( color : Int, alpha = 1., layer = -1 ) {
 		alloc();
 		if( width == 0 || height == 0 ) return;
-		if( #if ((usegl || hlsdl || js) && !dx12) true #else flags.has(Target) #end && (width != 1 || height != 1) ) {
+		if( (hxd.platform.Graphics.profile.clearNonTargetTextures || flags.has(Target)) && (width != 1 || height != 1) ) {
 			var engine = h3d.Engine.getCurrent();
 			color |= Std.int(hxd.Math.clamp(alpha)*255) << 24;
 			if( layer < 0 ) {
