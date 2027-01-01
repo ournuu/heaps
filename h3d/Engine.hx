@@ -173,6 +173,39 @@ class Engine {
 		return renderBuffer(b, mem.getQuadIndexes(b.vertices), 2, start, max);
 	}
 
+	// The wrapper has no retained GPU allocation. The driver owns the frame
+	// arena slice, and a new allocation is made for each draw. Keep the one
+	// internal wrapper outside the cache while rendering, including recursion.
+	#if (hl && heaps_webgpu_transient_geometry)
+	var transientQuadBuffer:Buffer;
+	#end
+	@:dox(hide)
+	public function renderTransientQuads(data:hxd.FloatBuffer,vertices:Int) {
+		if(vertices <= 0 || (vertices & 3) != 0) throw "Invalid transient quad vertex count";
+		#if (hl && heaps_webgpu_transient_geometry)
+		var b = transientQuadBuffer;
+		transientQuadBuffer = null;
+		if(b == null) b = new Buffer(0,hxd.BufferFormat.XY_UV_RGBA,[Dynamic,Transient]);
+		@:privateAccess b.vertices = vertices;
+		b.id = Buffer.GUID++;
+		try {
+			@:privateAccess mem.allocBuffer(b);
+			b.uploadFloats(data,0,vertices);
+			renderQuadBuffer(b);
+		} catch(e:Dynamic) {
+			b.dispose();
+			if(transientQuadBuffer == null) transientQuadBuffer = b;
+			throw e;
+		}
+		b.dispose();
+		if(transientQuadBuffer == null) transientQuadBuffer = b;
+		#else
+		var b = new Buffer(vertices,hxd.BufferFormat.XY_UV_RGBA,[Dynamic,Transient]);
+		b.uploadFloats(data,0,vertices);
+		renderQuadBuffer(b);
+		b.dispose();
+		#end
+	}
 	// we use preallocated indexes so all the triangles are stored inside our buffers
 	function renderBuffer( b : Buffer, indexes : Indexes, vertPerTri : Int, startTri = 0, drawTri = -1 ) {
 		if( shaderFailed || indexes.isDisposed() )

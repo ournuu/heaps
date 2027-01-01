@@ -552,7 +552,7 @@ class BenchApp extends SampleApp {
 	// ---- GPU timing
 
 	function hasGpuTimestamps() {
-		return #if dx12 true #elseif js false #else engine.driver.hasFeature(Queries) #end;
+		return #if dx12 true #elseif js false #else (engine.driver.hasFeature(Queries) || engine.driver.hasFeature(TimestampQueries)) #end;
 	}
 
 	function addGpuTimer( name : String ) {

@@ -31,7 +31,9 @@ typedef enum {
 	WEBGPU_PASS,
 	WEBGPU_COMMAND,
 	WEBGPU_COMPUTE,
-	WEBGPU_COMPUTE_PASS
+	WEBGPU_COMPUTE_PASS,
+	WEBGPU_SUBMISSION,
+	WEBGPU_TIMESTAMP_PAGE
 } webgpu_kind;
 typedef struct {
 	WGPUInstance instance;
@@ -44,6 +46,7 @@ typedef struct {
 	WGPUPresentMode fast_mode;
 	WGPUPresentMode present_mode;
 	int width, height;
+	uint64_t timestamp_origin;
 #if defined(__APPLE__)
 	void* metal_view;
 #endif
@@ -53,6 +56,105 @@ typedef struct webgpu_handle {
 	webgpu_kind kind;
 	void* value;
 } webgpu_handle;
+
+typedef struct {
+    SDL_AtomicInt refs;
+    SDL_AtomicInt status;
+} webgpu_submission;
+
+static void submission_release(webgpu_submission *ticket) {
+    if (SDL_AtomicDecRef(&ticket->refs)) free(ticket);
+}
+static void submission_done(WGPUQueueWorkDoneStatus status, WGPUStringView message, void *data, void *unused) {
+    webgpu_submission *ticket = data;
+    SDL_SetAtomicInt(&ticket->status, status == WGPUQueueWorkDoneStatus_Success ? 1 : -1);
+    submission_release(ticket);
+}
+
+// Each page owns a query set, resolve buffer and async map-read buffer.
+// The native callback holds a separate reference; no GC memory crosses threads.
+typedef struct {
+    WGPUQuerySet queries;
+    WGPUBuffer resolve;
+    WGPUBuffer readback;
+    SDL_AtomicInt refs;
+    SDL_AtomicInt status;
+    int capacity;
+    int used;
+    double period;
+    uint64_t origin;
+} webgpu_timestamp_page;
+
+static void timestamp_release(webgpu_timestamp_page *p) {
+    if (!SDL_AtomicDecRef(&p->refs)) return;
+    if (p->readback) {
+        if (SDL_GetAtomicInt(&p->status) == 1) wgpuBufferUnmap(p->readback);
+        wgpuBufferRelease(p->readback);
+    }
+    if (p->resolve) wgpuBufferRelease(p->resolve);
+    if (p->queries) wgpuQuerySetRelease(p->queries);
+    free(p);
+}
+
+static void timestamp_mapped(WGPUMapAsyncStatus status, WGPUStringView msg, void *data, void *unused) {
+    webgpu_timestamp_page *p = data;
+    SDL_SetAtomicInt(&p->status, status == WGPUMapAsyncStatus_Success ? 1 : -1);
+    timestamp_release(p);
+}
+
+static webgpu_timestamp_page *timestamp_create(webgpu_device *d, int capacity) {
+    webgpu_timestamp_page *p = calloc(1,sizeof(*p));
+    if (!p) return NULL;
+    SDL_SetAtomicInt(&p->refs, 1);
+    p->capacity = capacity;
+    p->period = wgpuQueueGetTimestampPeriod(d->queue);
+    p->origin = d->timestamp_origin;
+    WGPUQuerySetDescriptor q = WGPU_QUERY_SET_DESCRIPTOR_INIT;
+    q.type = WGPUQueryType_Timestamp;
+    q.count = capacity;
+    p->queries = wgpuDeviceCreateQuerySet(d->device,&q);
+    WGPUBufferDescriptor b = WGPU_BUFFER_DESCRIPTOR_INIT;
+    b.size = (uint64_t)capacity * 8;
+    b.usage = WGPUBufferUsage_QueryResolve | WGPUBufferUsage_CopySrc;
+    p->resolve = wgpuDeviceCreateBuffer(d->device,&b);
+    b.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
+    p->readback = wgpuDeviceCreateBuffer(d->device,&b);
+    if (!p->queries || !p->resolve || !p->readback || !(p->period > 0)) {
+        timestamp_release(p);
+        return NULL;
+    }
+    return p;
+}
+
+static void timestamp_resolve(webgpu_timestamp_page *p, WGPUCommandEncoder enc, int used) {
+    p->used = used;
+    wgpuCommandEncoderResolveQuerySet(enc,p->queries,0,used,p->resolve,0);
+    wgpuCommandEncoderCopyBufferToBuffer(enc,p->resolve,0,p->readback,0,(uint64_t)used*8);
+}
+
+static void timestamp_map(webgpu_timestamp_page *p) {
+    SDL_AtomicIncRef(&p->refs);
+    WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+    cb.mode = WGPUCallbackMode_AllowProcessEvents;
+    cb.callback = timestamp_mapped;
+    cb.userdata1 = p;
+    wgpuBufferMapAsync(p->readback,WGPUMapMode_Read,0,(size_t)p->used*8,cb);
+}
+
+static bool timestamp_read(webgpu_timestamp_page *p, vbyte *output, int count) {
+    if (SDL_GetAtomicInt(&p->status) != 1 || count != p->used) return false;
+    const uint64_t *v = wgpuBufferGetConstMappedRange(p->readback,0,(size_t)count*8);
+    if (v) for (int i=0;i<count;i++) {
+        // Subtract in integer space before converting to double; absolute
+        // counters may be ~1e18, losing hundreds of nanoseconds of precision.
+        double ns=v[i]>=p->origin ? (double)(v[i]-p->origin)*p->period : -1.0;
+        memcpy(output+i*8,&ns,8);
+    }
+    wgpuBufferUnmap(p->readback);
+    SDL_SetAtomicInt(&p->status,0);
+    p->used=0;
+    return v != NULL;
+}
 
 #define THANDLE _ABSTRACT(heaps_webgpu_handle)
 #define TWIN _ABSTRACT(sdl_window)
@@ -136,6 +238,12 @@ static void release_handle(webgpu_handle* h) {
 			break;
 		case WEBGPU_COMPUTE_PASS:
 			wgpuComputePassEncoderRelease(v);
+			break;
+		case WEBGPU_SUBMISSION:
+			submission_release(v);
+			break;
+		case WEBGPU_TIMESTAMP_PAGE:
+			timestamp_release(v);
 			break;
 	}
 }
@@ -271,7 +379,7 @@ static webgpu_handle* checked(webgpu_device* d, webgpu_kind kind, void* value) {
 	return h;
 }
 
-HL_PRIM webgpu_handle* HL_NAME(open)(void* window, bool software) {
+static webgpu_handle* open_device(void* window,bool software,bool enable_timestamps) {
 	webgpu_device* d = calloc(1, sizeof(*d));
 
 	if (!d)
@@ -316,7 +424,7 @@ HL_PRIM webgpu_handle* HL_NAME(open)(void* window, bool software) {
 
 	WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
 	dd.uncapturedErrorCallbackInfo.callback = gpu_error;
-	WGPUFeatureName features[4];
+	WGPUFeatureName features[8];
 	size_t count = 0;
 
 	if (wgpuAdapterHasFeature(d->adapter, WGPUFeatureName_TextureCompressionBC))
@@ -329,15 +437,29 @@ HL_PRIM webgpu_handle* HL_NAME(open)(void* window, bool software) {
 		features[count++] = WGPUFeatureName_Float32Blendable;
 	if (wgpuAdapterHasFeature(d->adapter, WGPUFeatureName_RG11B10UfloatRenderable))
 		features[count++] = WGPUFeatureName_RG11B10UfloatRenderable;
-	dd.requiredFeatureCount = count;
-	dd.requiredFeatures = features;
+	// Request encoder timestamps only when both the standard and native
+	// feature are advertised. Pass timestamps avoid splitting render passes.
+	if (enable_timestamps && wgpuAdapterHasFeature(d->adapter,WGPUFeatureName_TimestampQuery) &&
+	    wgpuAdapterHasFeature(d->adapter,(WGPUFeatureName)WGPUNativeFeature_TimestampQueryInsideEncoders)) {
+	    features[count++]=WGPUFeatureName_TimestampQuery;
+	    features[count++]=(WGPUFeatureName)WGPUNativeFeature_TimestampQueryInsideEncoders;
+	    if (wgpuAdapterHasFeature(d->adapter,(WGPUFeatureName)WGPUNativeFeature_TimestampQueryInsidePasses))
+	        features[count++]=(WGPUFeatureName)WGPUNativeFeature_TimestampQueryInsidePasses;
+	}
+	// Request the native feature only when supported; the shader path has a UBO fallback.
     // Heaps' deferred renderer can use more than the WebGPU minimum 32 bytes/pixel.
     WGPULimits supported = WGPU_LIMITS_INIT;
     WGPULimits requested = WGPU_LIMITS_INIT;
     if (wgpuAdapterGetLimits(d->adapter, &supported) == WGPUStatus_Success) {
         requested.maxColorAttachmentBytesPerSample = supported.maxColorAttachmentBytesPerSample;
+          if (wgpuAdapterHasFeature(d->adapter, (WGPUFeatureName)WGPUNativeFeature_Immediates) && supported.maxImmediateSize >= 16) {
+              features[count++] = (WGPUFeatureName)WGPUNativeFeature_Immediates;
+              requested.maxImmediateSize = supported.maxImmediateSize < 256 ? supported.maxImmediateSize : 256;
+          }
         dd.requiredLimits = &requested;
     }
+	dd.requiredFeatureCount = count;
+	dd.requiredFeatures = features;
 	WGPURequestDeviceCallbackInfo dcb = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
 	dcb.mode = WGPUCallbackMode_AllowProcessEvents;
 	dcb.callback = device_callback;
@@ -384,7 +506,10 @@ HL_PRIM webgpu_handle* HL_NAME(open)(void* window, bool software) {
 
 	return h;
 }
-DEFINE_PRIM(THANDLE, open, TWIN _BOOL);
+HL_PRIM webgpu_handle* HL_NAME(open)(void *window,bool software) { return open_device(window,software,false); }
+DEFINE_PRIM(THANDLE,open,TWIN _BOOL);
+HL_PRIM webgpu_handle* HL_NAME(open_profile)(void *window,bool software) { return open_device(window,software,true); }
+DEFINE_PRIM(THANDLE,open_profile,TWIN _BOOL);
 HL_PRIM void HL_NAME(close)(webgpu_handle* h) {
 	release_handle(h);
 }
@@ -474,6 +599,123 @@ HL_PRIM bool HL_NAME(poll)(webgpu_handle* h, bool wait) {
 	return wgpuDevicePoll(device(h)->device, wait, NULL);
 }
 DEFINE_PRIM(_BOOL, poll, THANDLE _BOOL);
+HL_PRIM void HL_NAME(poll_submissions)(webgpu_handle* h, bool wait) {
+    webgpu_device *d = device(h);
+    wgpuDevicePoll(d->device, wait, NULL);
+    wgpuInstanceProcessEvents(d->instance);
+}
+DEFINE_PRIM(_VOID, poll_submissions, THANDLE _BOOL);
+HL_PRIM webgpu_handle* HL_NAME(track_submission)(webgpu_handle* h) {
+    webgpu_submission *ticket = calloc(1,sizeof(*ticket));
+    if (!ticket) hl_error("WebGPU submission allocation failed");
+    SDL_SetAtomicInt(&ticket->refs, 2);
+    WGPUQueueWorkDoneCallbackInfo cb = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
+    cb.mode = WGPUCallbackMode_AllowProcessEvents;
+    cb.callback = submission_done;
+    cb.userdata1 = ticket;
+    wgpuQueueOnSubmittedWorkDone(device(h)->queue, cb);
+    return wrap(WEBGPU_SUBMISSION, ticket);
+}
+DEFINE_PRIM(THANDLE, track_submission, THANDLE);
+HL_PRIM int HL_NAME(submission_status)(webgpu_handle* h) {
+    webgpu_submission *ticket = get(h,WEBGPU_SUBMISSION);
+    return SDL_GetAtomicInt(&ticket->status);
+}
+DEFINE_PRIM(_I32, submission_status, THANDLE);
+HL_PRIM int HL_NAME(immediate_limit)(webgpu_handle* h) {
+    WGPUDevice dev = device(h)->device;
+    WGPULimits limits = WGPU_LIMITS_INIT;
+    if (!wgpuDeviceHasFeature(dev, (WGPUFeatureName)WGPUNativeFeature_Immediates) ||
+        wgpuDeviceGetLimits(dev, &limits) != WGPUStatus_Success) return 0;
+    return limits.maxImmediateSize;
+}
+DEFINE_PRIM(_I32, immediate_limit, THANDLE);
+
+// A feature bit alone is not proof of working timestamps. Some adapters
+// advertise support yet return only zero. Probe with actual queued work.
+HL_PRIM int HL_NAME(timestamp_caps)(webgpu_handle *h) {
+    webgpu_device *d=device(h);
+    if (!wgpuDeviceHasFeature(d->device,WGPUFeatureName_TimestampQuery) ||
+        !wgpuDeviceHasFeature(d->device,(WGPUFeatureName)WGPUNativeFeature_TimestampQueryInsideEncoders)) return 0;
+    webgpu_timestamp_page *p=timestamp_create(d,2);
+    if (!p) return 0;
+    WGPUBufferDescriptor b=WGPU_BUFFER_DESCRIPTOR_INIT;
+    b.size=4096;b.usage=WGPUBufferUsage_CopyDst;
+    WGPUBuffer scratch=wgpuDeviceCreateBuffer(d->device,&b);
+    WGPUCommandEncoder enc=wgpuDeviceCreateCommandEncoder(d->device,NULL);
+    wgpuCommandEncoderWriteTimestamp(enc,p->queries,0);
+    wgpuCommandEncoderClearBuffer(enc,scratch,0,4096);
+    wgpuCommandEncoderWriteTimestamp(enc,p->queries,1);
+    timestamp_resolve(p,enc,2);
+    WGPUCommandBuffer cmd=wgpuCommandEncoderFinish(enc,NULL);
+    wgpuQueueSubmit(d->queue,1,&cmd);
+    wgpuCommandBufferRelease(cmd);
+    wgpuCommandEncoderRelease(enc);
+    wgpuBufferRelease(scratch);
+    timestamp_map(p);
+    wgpuDevicePoll(d->device,true,NULL);
+    wgpuInstanceProcessEvents(d->instance);
+    bool valid=false;
+    if (SDL_GetAtomicInt(&p->status)==1) {
+        const uint64_t *v=wgpuBufferGetConstMappedRange(p->readback,0,16);
+        if (v && v[1]>v[0]) {
+            d->timestamp_origin=v[0];
+            valid=true;
+        }
+        wgpuBufferUnmap(p->readback);
+        SDL_SetAtomicInt(&p->status,0);
+    }
+    timestamp_release(p);
+    if (!valid) return 0;
+    return 1 | (wgpuDeviceHasFeature(d->device,(WGPUFeatureName)WGPUNativeFeature_TimestampQueryInsidePasses)?2:0);
+}
+DEFINE_PRIM(_I32,timestamp_caps,THANDLE);
+
+HL_PRIM webgpu_handle* HL_NAME(timestamp_page)(webgpu_handle *h,int capacity) {
+    if (capacity < 1 || capacity > 256) hl_error("Invalid WebGPU timestamp page capacity");
+    return wrap(WEBGPU_TIMESTAMP_PAGE,timestamp_create(device(h),capacity));
+}
+DEFINE_PRIM(THANDLE,timestamp_page,THANDLE _I32);
+
+HL_PRIM void HL_NAME(timestamp_write)(webgpu_handle *cmd,webgpu_handle *page,int slot,bool in_pass) {
+    webgpu_timestamp_page *p=get(page,WEBGPU_TIMESTAMP_PAGE);
+    if (slot < 0 || slot >= p->capacity) hl_error("Invalid WebGPU timestamp slot");
+    if (in_pass)
+        wgpuRenderPassEncoderWriteTimestamp(get(cmd,WEBGPU_PASS),p->queries,slot);
+    else
+        wgpuCommandEncoderWriteTimestamp(get(cmd,WEBGPU_ENCODER),p->queries,slot);
+}
+DEFINE_PRIM(_VOID,timestamp_write,THANDLE THANDLE _I32 _BOOL);
+
+HL_PRIM void HL_NAME(timestamp_resolve)(webgpu_handle *page,webgpu_handle *encoder,int count) {
+    webgpu_timestamp_page *p=get(page,WEBGPU_TIMESTAMP_PAGE);
+    if (count < 1 || count > p->capacity) hl_error("Invalid WebGPU timestamp count");
+    timestamp_resolve(p,get(encoder,WEBGPU_ENCODER),count);
+}
+DEFINE_PRIM(_VOID,timestamp_resolve,THANDLE THANDLE _I32);
+
+HL_PRIM void HL_NAME(timestamp_map)(webgpu_handle *page) {
+    timestamp_map(get(page,WEBGPU_TIMESTAMP_PAGE));
+}
+DEFINE_PRIM(_VOID,timestamp_map,THANDLE);
+
+HL_PRIM int HL_NAME(timestamp_status)(webgpu_handle *page) {
+    webgpu_timestamp_page *p=get(page,WEBGPU_TIMESTAMP_PAGE);
+    return SDL_GetAtomicInt(&p->status);
+}
+DEFINE_PRIM(_I32,timestamp_status,THANDLE);
+
+HL_PRIM bool HL_NAME(timestamp_read)(webgpu_handle *page,vbyte *data,int count) {
+    return timestamp_read(get(page,WEBGPU_TIMESTAMP_PAGE),data,count);
+}
+DEFINE_PRIM(_BOOL,timestamp_read,THANDLE _BYTES _I32);
+
+HL_PRIM void HL_NAME(timestamp_events)(webgpu_handle *h,bool wait) {
+    webgpu_device *d=device(h);
+    wgpuDevicePoll(d->device,wait,NULL);
+    wgpuInstanceProcessEvents(d->instance);
+}
+DEFINE_PRIM(_VOID,timestamp_events,THANDLE _BOOL);
 
 HL_PRIM webgpu_handle* HL_NAME(buffer)(webgpu_handle* h, int size, int usage, bool mapped) {
 	WGPUBufferDescriptor d = WGPU_BUFFER_DESCRIPTOR_INIT;
@@ -488,6 +730,10 @@ HL_PRIM void HL_NAME(write_buffer)(webgpu_handle* h, webgpu_handle* b, int offse
 	wgpuQueueWriteBuffer(device(h)->queue, get(b, WEBGPU_BUFFER), offset, bytes, size);
 }
 DEFINE_PRIM(_VOID, write_buffer, THANDLE THANDLE _I32 _BYTES _I32);
+HL_PRIM void HL_NAME(write_buffer_range)(webgpu_handle* h, webgpu_handle* b, int offset, vbyte* bytes, int source, int size) {
+    wgpuQueueWriteBuffer(device(h)->queue, get(b, WEBGPU_BUFFER), offset, bytes + source, size);
+}
+DEFINE_PRIM(_VOID, write_buffer_range, THANDLE THANDLE _I32 _BYTES _I32 _I32);
 HL_PRIM void HL_NAME(mapped_write)(webgpu_handle* h, vbyte* bytes, int size) {
 	void* p = wgpuBufferGetMappedRange(get(h, WEBGPU_BUFFER), 0, size);
 
@@ -592,7 +838,7 @@ HL_PRIM webgpu_handle* HL_NAME(group_layout)(webgpu_handle* h, varray* data) {
 	return checked(dev, WEBGPU_GROUP_LAYOUT, wgpuDeviceCreateBindGroupLayout(dev->device, &d));
 }
 DEFINE_PRIM(THANDLE, group_layout, THANDLE _ARR);
-HL_PRIM webgpu_handle* HL_NAME(pipeline_layout)(webgpu_handle* h, varray* arr) {
+static webgpu_handle* make_pipeline_layout(webgpu_handle* h, varray* arr, int immediate_size) {
 	int n = arr->size;
 
 	if (n > 8)
@@ -605,12 +851,20 @@ HL_PRIM webgpu_handle* HL_NAME(pipeline_layout)(webgpu_handle* h, varray* arr) {
 	WGPUPipelineLayoutDescriptor d = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
 	d.bindGroupLayoutCount = n;
 	d.bindGroupLayouts = layouts;
+	d.immediateSize = immediate_size;
 	webgpu_device* dev = device(h);
 	wgpuDevicePushErrorScope(dev->device, WGPUErrorFilter_Validation);
 
 	return checked(dev, WEBGPU_PIPELINE_LAYOUT, wgpuDeviceCreatePipelineLayout(dev->device, &d));
 }
+HL_PRIM webgpu_handle* HL_NAME(pipeline_layout)(webgpu_handle* h, varray* arr) {
+    return make_pipeline_layout(h, arr, 0);
+}
 DEFINE_PRIM(THANDLE, pipeline_layout, THANDLE _ARR);
+HL_PRIM webgpu_handle* HL_NAME(immediate_pipeline_layout)(webgpu_handle* h, varray* arr, int size) {
+    return make_pipeline_layout(h, arr, size);
+}
+DEFINE_PRIM(THANDLE, immediate_pipeline_layout, THANDLE _ARR _I32);
 HL_PRIM webgpu_handle* HL_NAME(group)(webgpu_handle* h, webgpu_handle* layout, varray* arr, varray* data) {
 	int count = arr->size;
 
@@ -787,10 +1041,18 @@ HL_PRIM void HL_NAME(set_group)(webgpu_handle* h, int slot, webgpu_handle* g, va
 	wgpuRenderPassEncoderSetBindGroup(get(h, WEBGPU_PASS), slot, get(g, WEBGPU_GROUP), offsets->size, (uint32_t*)hl_aptr(offsets, int));
 }
 DEFINE_PRIM(_VOID, set_group, THANDLE _I32 THANDLE _ARR);
+HL_PRIM void HL_NAME(set_immediates)(webgpu_handle* h, vbyte* data, int size) {
+    wgpuRenderPassEncoderSetImmediates(get(h, WEBGPU_PASS), 0, data, size);
+}
+DEFINE_PRIM(_VOID, set_immediates, THANDLE _BYTES _I32);
 HL_PRIM void HL_NAME(vertex)(webgpu_handle* h, int slot, webgpu_handle* b) {
 	wgpuRenderPassEncoderSetVertexBuffer(get(h, WEBGPU_PASS), slot, get(b, WEBGPU_BUFFER), 0, WGPU_WHOLE_SIZE);
 }
 DEFINE_PRIM(_VOID, vertex, THANDLE _I32 THANDLE);
+HL_PRIM void HL_NAME(vertex_range)(webgpu_handle* h,int slot,webgpu_handle* b,int offset,int size) {
+    wgpuRenderPassEncoderSetVertexBuffer(get(h,WEBGPU_PASS),slot,get(b,WEBGPU_BUFFER),offset,size);
+}
+DEFINE_PRIM(_VOID,vertex_range,THANDLE _I32 THANDLE _I32 _I32);
 HL_PRIM void HL_NAME(index)(webgpu_handle* h, webgpu_handle* b, int fmt) {
 	wgpuRenderPassEncoderSetIndexBuffer(get(h, WEBGPU_PASS), get(b, WEBGPU_BUFFER), fmt, 0, WGPU_WHOLE_SIZE);
 }

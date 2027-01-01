@@ -596,10 +596,7 @@ class RenderContext extends h3d.impl.RenderContext {
 		if( bufPos == 0 ) return;
 		beforeDraw();
 		var nverts = Std.int(bufPos / stride);
-		var tmp = new h3d.Buffer(nverts, hxd.BufferFormat.XY_UV_RGBA, [Dynamic]);
-		tmp.uploadFloats(buffer, 0, nverts);
-		engine.renderQuadBuffer(tmp);
-		tmp.dispose();
+		engine.renderTransientQuads(buffer, nverts);
 		bufPos = 0;
 		texture = null;
 	}

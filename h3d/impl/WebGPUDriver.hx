@@ -23,26 +23,67 @@ typedef WebGPUTextureData = {
 	var format:GPUTextureFormat;
 	var views:Map<String,GPUTextureView>;
 	var id:Int;
+	var binding:StageResource;
+	var samplerKey:Int;
+	var samplerBinding:SamplerEntry;
 };
 
 typedef WebGPUBufferData = {
 	var buf:GPU_Buffer;
 	var shadow:haxe.io.Bytes;
+	var encoderUse:Int;
 	var id:Int;
+	var transient:TransientSlice;
 };
 
-private typedef Binding = {variable:TVar, binding:Int, slot:Int};
+#if (hl && heaps_webgpu_timestamps)
+class WebGPUTimestampQuery {
+	public final kind:QueryKind;
+	public var generation = 0;
+	public var started = false;
+	public var ended = false;
+	public var deleted = false;
+	public var failed = false;
+	public var start:Null<Float>;
+	public var end:Null<Float>;
+	public function new(kind) this.kind = kind;
+	public function reset() {
+		generation++;
+		started = true;
+		ended = false;
+		failed = false;
+		start = end = null;
+	}
+}
+private typedef TimestampMarker = {q:WebGPUTimestampQuery,generation:Int,start:Bool};
+private typedef TimestampPage = {handle:hxd.platform.webgpu.NativeGpuApi.TimestampPage, markers:Array<TimestampMarker>};
+#end
+
+private typedef TextureBinding = {binding:Int, type:Type};
+private typedef UniformBinding = {binding:Int, size:Int};
+private typedef StageResource = {resource:GPUBindingResource, key:Int, texture:Null<h3d.mat.Texture>};
+private typedef StageGroup = {keys:Array<Int>,group:GPUBindGroup,stage:Stage,hash:Int};
+private typedef SamplerEntry = {sampler:GPUSampler, id:Int,binding:StageResource};
 private class Stage {
 	public var module:GPUShaderModule;
 	public var source:String;
 	public var layout:GPUBindGroupLayout;
-	public var bindings:Array<Binding>;
-	public var resources:Array<Dynamic> = [];
+	public var globals:Array<UniformBinding> = [];
+	public var params:Array<UniformBinding> = [];
+	public var textures:Array<TextureBinding> = [];
+	public var buffers:Array<Int> = [];
+	public var resourcesDirty = true;
+	public var lastUseFrame = -1;
+	public var resources:Array<StageResource> = [];
 	public var offsets:Array<Int> = [];
-	public var groups:Map<String,GPUBindGroup> = [];
+	public var groups:Map<Int,Array<StageGroup>> = [];
+	public var groupCount = 0;
 	public var lastGroup:GPUBindGroup;
-	public var lastKeys:Array<String> = [];
+	public var lastKeys:Array<Int> = [];
 	public var dynamicBindings:Array<Int> = [];
+	#if (hl && heaps_webgpu_immediates)
+	public var immediateParams:{offset:Int,size:Int};
+	#end
 	public var dynamicOffsets:Array<Int> = [];
 
 	public function new() {}
@@ -56,12 +97,16 @@ private class Program {
 	public var format:BufferFormat;
 	public var layout:GPUPipelineLayout;
 	public var pipelines:Map<String,GPURenderPipeline> = [];
+	#if (hl && heaps_webgpu_immediates)
+	public var immediateData:haxe.io.Bytes;
+	#end
 
 	public function new() {}
 }
 
-private typedef UniformPage = {buffer:GPU_Buffer, used:Int, id:Int};
-private typedef VertexStream = {bufferIndex:Int, buffer:GPU_Buffer, stride:Int, attributes:Array<GPUVertexAttribute>};
+private typedef UploadPage = {buffer:GPU_Buffer,staging:haxe.io.Bytes,used:Int,uploaded:Int,id:Int,geometry:Bool};
+private typedef TransientSlice = {page:UploadPage,offset:Int,size:Int,frame:Int,uploaded:Bool};
+private typedef VertexStream = {bufferIndex:Int, buffer:GPU_Buffer, data:WebGPUBufferData, stride:Int, attributes:Array<GPUVertexAttribute>};
 private typedef PipelineState = {
 	var program:Program;
 	var bits:Int;
@@ -84,6 +129,12 @@ class WebGPUDriver extends Driver {
 	var surface:BrowserDevice;
 	var device:GPUDevice;
 	var encoder:GPUCommandEncoder;
+	var encoderEpoch = 0;
+
+	inline function newEncoder() {
+		encoderEpoch++;
+		return device.createCommandEncoder();
+	}
 	var renderPass:GPURenderPassEncoder;
 	var passDesc:GPURenderPassDescriptor;
 	var current:Program;
@@ -105,8 +156,20 @@ class WebGPUDriver extends Driver {
 	var disposed = true;
 	var lost = false;
 	var clearPending = false;
-	#if !js
-	var inFlight:Array<{retired:Array<{function destroy():Void;}>, pages:Array<UniformPage>}> = [];
+	var frameOpen = false;
+	var frameSubmitted = false;
+	#if (hl && heaps_webgpu_timestamps)
+	static inline var TIMESTAMP_PAGE_SIZE = 64;
+	var timestampRecording:Array<TimestampPage> = [];
+	var timestampPending:Array<TimestampPage> = [];
+	var timestampFree:Array<hxd.platform.webgpu.NativeGpuApi.TimestampPage> = [];
+	var timestampScratch:haxe.io.Bytes;
+	#end
+	#if (hl && heaps_webgpu_submission_tracking)
+	var inFlight:Array<{retired:Array<{function destroy():Void;}>,pages:Array<UploadPage>,ticket:hxd.platform.webgpu.NativeGpuApi.Submission,frameEnd:Bool}> = [];
+	var inFlightFrames = 0;
+	#elseif !js
+	var inFlight:Array<{retired:Array<{function destroy():Void;}>, pages:Array<UploadPage>}> = [];
 	#end
 	var streams:Array<VertexStream> = [];
 	var streamMapping:Array<BufferMapping>;
@@ -119,15 +182,23 @@ class WebGPUDriver extends Driver {
 	var boundPipeline:GPURenderPipeline;
 	var boundGroups:Array<GPUBindGroup> = [];
 	var boundOffsets:Array<Array<Int>> = [[], []];
-	var boundVertices:Array<GPU_Buffer> = [];
+	var boundVertices:Array<WebGPUBufferData> = [];
 	var boundIndex:GPU_Buffer;
 	var boundIndexFormat:GPUIndexFormat;
 	var boundZone:Array<Int>;
 	var boundStencil = -1;
 	var pendingFree:Array<{function destroy():Void;}> = [];
-	var pages:Array<UniformPage> = [];
-	var freePages:Array<UniformPage> = [];
-	var samplers:Map<String,GPUSampler> = [];
+	var pages:Array<UploadPage> = [];
+	var geometryPages:Array<UploadPage> = [];
+	var freeGeometryPages:Array<UploadPage> = [];
+	var freeGeometryBytes=0;
+	var frameEpoch=0;
+	var uniformWrites = 0;
+	var freePages:Array<UploadPage> = [];
+	var freePageBytes = 0;
+	static inline var MAX_FREE_UPLOAD_BYTES = 8 * 1024 * 1024;
+	var samplers:Map<Int,SamplerEntry> = [];
+	var resourceGroups:Map<Int,Array<StageGroup>> = [];
 	var nextId = 1;
 	var zone:Array<Int>;
 	var depthBias = 0.0;
@@ -210,10 +281,107 @@ class WebGPUDriver extends Driver {
 	override function hasFeature(f:Feature):Bool {
 		return switch(f) {
 			case StandardDerivatives | FloatTextures | AllocDepthBuffer | MultipleRenderTargets | SRGBTextures | ShaderModel3 | DepthTextureArray | InstancedRendering: true;
+			#if (hl && heaps_webgpu_timestamps)
+			case TimestampQueries: device != null && device.timestampCaps != 0;
+			#end
 			case HardwareAccelerated: surface != null && #if js !surface.adapter.isFallbackAdapter #else !surface.software #end;
 			default: false;
 		};
 	}
+
+	#if (hl && heaps_webgpu_timestamps)
+	override function allocQuery(kind:QueryKind):Query {
+		if(!hasFeature(TimestampQueries) || kind == Samples) return null;
+		return new WebGPUTimestampQuery(kind);
+	}
+
+	override function deleteQuery(q:Query) {
+		if(q == null) return;
+		q.deleted = true;
+		q.generation++;
+	}
+
+	function stamp(q:Query,start:Bool) {
+		if(q == null || q.deleted) throw "Invalid WebGPU timestamp query";
+		if(encoder == null) encoder = newEncoder();
+		// If a clear was deferred, it logically precedes the timestamp.
+		if(clearPending && renderPass == null) finishPass();
+		var inPass = renderPass != null && (device.timestampCaps & 2) != 0;
+		if(!inPass) finishPass();
+		var p = timestampRecording.length == 0 ? null : timestampRecording[timestampRecording.length-1];
+		if(p == null || p.markers.length == TIMESTAMP_PAGE_SIZE) {
+			var h = timestampFree.pop();
+			if(h == null) h = device.timestampPage(TIMESTAMP_PAGE_SIZE);
+			p = {handle:h,markers:[]};
+			timestampRecording.push(p);
+		}
+		var slot = p.markers.length;
+		p.markers.push({q:q,generation:q.generation,start:start});
+		p.handle.write(inPass ? cast renderPass : cast encoder,slot,inPass);
+		if(!frameOpen) submit();
+	}
+
+	override function beginQuery(q:Query) {
+		if(q == null || q.deleted || q.kind != TimeElapsed) throw "WebGPU: beginQuery requires TimeElapsed";
+		q.reset();
+		stamp(q,true);
+	}
+
+	override function endQuery(q:Query) {
+		if(q == null || q.deleted) throw "Invalid WebGPU timestamp query";
+		if(q.kind == TimeStamp) q.reset();
+		else if(!q.started || q.ended) throw "WebGPU: beginQuery required";
+		q.ended = true;
+		stamp(q,false);
+	}
+
+	function collectTimestamps() {
+		if(timestampScratch == null) timestampScratch = haxe.io.Bytes.alloc(TIMESTAMP_PAGE_SIZE*8);
+		var i = 0;
+		while(i < timestampPending.length) {
+			var p = timestampPending[i];
+			var status = p.handle.status();
+			// Retire pages in submission order, even if callbacks arrive out of order.
+			if(status == 0) break;
+			var ok = status > 0 && p.handle.read(timestampScratch,p.markers.length);
+			for(slot=>m in p.markers) {
+				if(m.q.deleted || m.q.generation != m.generation) continue;
+				if(!ok) {m.q.failed = true;continue;}
+				var ns = timestampScratch.getDouble(slot*8);
+				if(!Math.isFinite(ns) || ns < 0) {m.q.failed = true;continue;}
+				if(m.start) m.q.start = ns; else m.q.end = ns;
+			}
+			timestampPending.splice(i,1);
+			if(ok && !disposed && timestampFree.length < 4) timestampFree.push(p.handle);
+			else p.handle.destroy();
+		}
+	}
+
+	inline function timestampReady(q:Query) {
+		return q != null && !q.deleted && q.ended && (q.failed || (q.end != null && (q.kind != TimeElapsed || q.start != null)));
+	}
+
+	override function queryResultAvailable(q:Query) {
+		if(timestampReady(q)) return true;
+		if(timestampPending.length != 0) {
+			device.timestampEvents(false);
+			collectTimestamps();
+		}
+		return timestampReady(q);
+	}
+
+	override function queryResult(q:Query):Float {
+		if(!timestampReady(q)) {
+			if(q == null || q.deleted || !q.ended) throw "WebGPU: timestamp query has not ended";
+			if(timestampRecording.length > 0) submit();
+			device.timestampEvents(true);
+			collectTimestamps();
+		}
+		if(!timestampReady(q) || q.failed) throw "WebGPU: timestamp result unavailable";
+		if(q.kind == TimeElapsed && q.end < q.start) throw "WebGPU: timestamp counter moved backwards";
+		return q.kind == TimeElapsed ? q.end-q.start : q.end;
+	}
+	#end
 
 	override function resize(width:Int,height:Int) {
 		if(disposed) return;
@@ -243,19 +411,26 @@ class WebGPUDriver extends Driver {
 	override function begin(frame:Int) {
 		// Flush commands issued outside the frame (e.g. environment precomputation).
 		submit();
+		frameSubmitted = false;
+		frameEpoch++;
+		frameOpen = true;
 		#if js
 		screen = surface.acquire();
 		#else
 		if(screen == null) screen = surface.acquire();
 		#end
 		if(screen == null) throw "WebGPU surface acquisition failed";
-		encoder = device.createCommandEncoder();
+		encoder = newEncoder();
 		current = null;
 		setRenderTarget(null);
 	}
 
 	public function beginOffscreen(frame:Int) {
-		encoder = device.createCommandEncoder();
+		submit();
+		frameSubmitted = false;
+		frameEpoch++;
+		frameOpen = true;
+		encoder = newEncoder();
 		current = null;
 		screen = null;
 		passDesc = null;
@@ -282,7 +457,7 @@ class WebGPUDriver extends Driver {
 	function startPass() {
 		if(renderPass != null) return;
 		if(passDesc == null) throw "WebGPU: no render target";
-		if (encoder == null) encoder = device.createCommandEncoder();
+		if (encoder == null) encoder = newEncoder();
 		renderPass = encoder.beginRenderPass(passDesc);
 		for(c in passDesc.colorAttachments) { c.loadOp = Load; c.clearValue = #if js js.Lib.undefined #else null #end; }
 		var d = passDesc.depthStencilAttachment;
@@ -300,34 +475,66 @@ class WebGPUDriver extends Driver {
 		clearPending = false;
 	}
 
-	function submit() {
-		if(encoder == null && !clearPending) return;
-		finishPass();
+	function submitEncoder() {
+		flushUploadPages();
+		#if (hl && heaps_webgpu_timestamps)
+		for(p in timestampRecording) p.handle.resolve(encoder,p.markers.length);
+		#end
 		device.queue.submit([encoder.finish()]);
-		encoder = null;
+		#if (hl && heaps_webgpu_timestamps)
+		for(p in timestampRecording) {
+			p.handle.map();
+			timestampPending.push(p);
+		}
+		timestampRecording.resize(0);
+		#end
+		if(frameOpen) frameSubmitted = true;
+	}
+
+	function submit(frameEnd = false) {
+		var hasCommands = encoder != null || clearPending;
+		if(hasCommands) {
+			finishPass();
+			submitEncoder();
+			encoder = null;
+		}
+		// A partial submission (texture upload/readback) may leave uniforms
+		// bound for later draws in the same logical frame. Retain the entire
+		// frame's pages until the last command referencing them is submitted.
+		if(frameOpen && !frameEnd) return;
+		var trackFrame = frameEnd && frameSubmitted;
+		if(frameEnd) {
+			frameOpen = false;
+			frameSubmitted = false;
+		}
+		if(!hasCommands && !trackFrame && pendingFree.length == 0 && pages.length == 0 && geometryPages.length == 0) return;
 
 		var retired = pendingFree;
 		var used = pages;
+		for(p in geometryPages) used.push(p);
+		geometryPages = [];
 		pendingFree = [];
 		pages = [];
+		uniformWrites = 0;
 
 		// wait for pending GPU reads before reusing upload storage
 		#if js
 		device.queue.onSubmittedWorkDone().then(_ -> {
 			for(r in retired) r.destroy();
-			for(p in used) {
-				if(disposed || lost || freePages.length >= 8) p.buffer.destroy(); else {p.used = 0; freePages.push(p);}
-			}
+			for(p in used) recycleUploadPage(p);
 		}, _ -> {
 			for(r in retired) r.destroy();
-			for(p in used) p.buffer.destroy();
+			for(p in used) destroyUploadPage(p);
 		});
+		#elseif (hl && heaps_webgpu_submission_tracking)
+		inFlight.push({retired:retired,pages:used,ticket:device.trackSubmission(),frameEnd:trackFrame});
+		if(trackFrame) inFlightFrames++;
 		#else
 		inFlight.push({retired:retired,pages:used});
 		#end
 	}
 
-	override function end() submit();
+	override function end() submit(true);
 
 	override function present() {
 		submit();
@@ -342,20 +549,51 @@ class WebGPUDriver extends Driver {
 	}
 	#if !js
 	function pollCompleted(wait = false) {
+		#if (hl && heaps_webgpu_submission_tracking)
+		if(device == null) return;
+		device.pollSubmissions(wait);
+		while(inFlight.length > 0) {
+			var batch = inFlight[0];
+			var status = batch.ticket.status();
+			if(status == 0) break;
+			inFlight.shift();
+			batch.ticket.destroy();
+			if(batch.frameEnd) inFlightFrames--;
+			for(r in batch.retired) r.destroy();
+			if(status > 0) for(p in batch.pages) recycleUploadPage(p);
+			else {
+				for(p in batch.pages) destroyUploadPage(p);
+				lost = true;
+			}
+		}
+		#else
 		if(device != null && device.poll(wait)) {
 			for(batch in inFlight) {
 				for(r in batch.retired) r.destroy();
-				for(p in batch.pages) {if(freePages.length>=8)p.buffer.destroy();else {p.used=0;freePages.push(p);}}
+				for(p in batch.pages) recycleUploadPage(p);
 			}
 
 			inFlight = [];
 		}
+		#end
+		#if (hl && heaps_webgpu_timestamps)
+		if(timestampPending.length != 0) {
+			#if !heaps_webgpu_submission_tracking
+			device.timestampEvents(false);
+			#end
+			collectTimestamps();
+		}
+		#end
 	}
 
 	override function isFrameReady() {
 		if (disposed || lost) return false;
 		pollCompleted();
+		#if (hl && heaps_webgpu_submission_tracking)
+		if(lost || inFlightFrames >= 3 || inFlight.length >= 32) return false;
+		#else
 		if (inFlight.length >= 3) return false;
+		#end
 		if (screen == null && vsyncDirty) configureSurface();
 		if (screen == null) screen = surface.acquire();
 		return screen != null;
@@ -363,21 +601,37 @@ class WebGPUDriver extends Driver {
 	#end
 
 	function retire(v:{function destroy():Void;}) {
-		if(encoder == null && !clearPending) v.destroy(); else pendingFree.push(v);
+		if(!frameOpen && encoder == null && !clearPending) v.destroy(); else pendingFree.push(v);
 	}
 
 	override function dispose() {
 		if(disposed) return;
-		submit();
+		submit(frameOpen);
 		#if !js pollCompleted(true); #end
+		#if (hl && heaps_webgpu_timestamps)
+		for(p in timestampPending) {
+			for(m in p.markers) if(m.q.generation == m.generation) m.q.failed = true;
+			p.handle.destroy();
+		}
+		timestampPending.resize(0);
+		for(p in timestampFree) p.destroy();
+		timestampFree.resize(0);
+		#end
 		disposed = true;
         #if !js
         if(screenView != null) { screenView.destroy(); screenView=null; }
         if(screen != null && !headless) screen.destroy();
         screen=null;
         #end
-        for(p in freePages) p.buffer.destroy();
+        for(p in freePages) destroyUploadPage(p);
 		freePages = [];
+		freePageBytes = 0;
+		for(p in programs) {clearStageGroups(p.vertex);if(p.fragment != null) clearStageGroups(p.fragment);}
+		for(p in variants) {clearStageGroups(p.vertex);if(p.fragment != null) clearStageGroups(p.fragment);}
+		resourceGroups.clear();
+		for(p in freeGeometryPages) destroyUploadPage(p);
+		freeGeometryPages = [];
+		freeGeometryBytes=0;
 		if(defaultDepth != null && defaultDepth.t != null) {disposeTexture(defaultDepth);defaultDepth.t=null;}
 		if(mipIndices != null) mipIndices.destroy();
 		programs.clear();variants.clear();samplers.clear();mipPipelines.clear();
@@ -386,6 +640,9 @@ class WebGPUDriver extends Driver {
 		lastPipeline = null;
 		streamMapping = null;
 		streamFormat = null;
+		lastSingleData = null;
+		lastSingleFormat = null;
+		lastSingleBufferFormat = null;
 		streamLayout = "";
 		streams.resize(0);
 		resetPassState();
@@ -545,12 +802,22 @@ class WebGPUDriver extends Driver {
 			format:format, dimension:t.flags.has(Is3D) ? D3 : D2, usage:usage, mipLevelCount:t.mipLevels
 		});
 
-		return cast {tex:tex, format:format, id:nextId++, view:tex.createView({dimension:t.flags.has(Cube) ? Cube : t.flags.has(Is3D) ? D3 : t.layerCount > 1 ? D2_array : D2, aspect:t.hasStencil() ? Depth_only : All}), views:new Map<String,GPUTextureView>()};
+		var id = nextId++;
+		var shaderView = tex.createView({dimension:t.flags.has(Cube) ? Cube : t.flags.has(Is3D) ? D3 : t.layerCount > 1 ? D2_array : D2, aspect:t.hasStencil() ? Depth_only : All});
+		return cast {tex:tex,format:format,id:id,view:shaderView,views:new Map<String,GPUTextureView>(),
+			binding:{resource:shaderView,key:id,texture:t},samplerKey:-1,samplerBinding:null};
 	}
 
 	override function disposeTexture(t:h3d.mat.Texture) {
 		var d:WebGPUTextureData = t.t;
-		if(d != null) retire(d.tex);
+		if(d != null) {
+			invalidateResource(d.id);
+			#if !js
+			for(v in d.views) if(v != d.view) retire(v);
+			retire(d.view);
+			#end
+			retire(d.tex);
+		}
 	}
 
 	override function uploadTextureBitmap(t:h3d.mat.Texture,bmp:hxd.BitmapData,mipLevel:Int,side:Int) {
@@ -567,7 +834,7 @@ class WebGPUDriver extends Driver {
 		var stride = hxd.Pixels.calcStride(p.width,p.format);
 
 		// submit previous draws before changing a texture they could reference
-		if(encoder != null || clearPending) {submit(); encoder = device.createCommandEncoder();}
+		if(encoder != null || clearPending) {submit(); encoder = newEncoder();}
 		device.queue.writeTexture({texture:d.tex,mipLevel:mipLevel,origin:{z:side}}, #if js p.bytes.getData() #else p.bytes #end,{offset:p.offset,bytesPerRow:stride,rowsPerImage:p.height},{width:p.width,height:p.height,depthOrArrayLayers:1});
 		if(p != pixels) p.dispose();
 	}
@@ -579,7 +846,7 @@ class WebGPUDriver extends Driver {
 		// submit previous draws before changing a texture they could reference
 		if (encoder != null || clearPending) {
 			submit();
-			encoder = device.createCommandEncoder();
+			encoder = newEncoder();
 		}
 		device.queue.copyExternalImageToTexture(
 			{source:video, flipY:false},
@@ -620,7 +887,7 @@ class WebGPUDriver extends Driver {
 		}
 
 		var active = encoder != null;
-		if(active) finishPass(); else encoder=device.createCommandEncoder();
+		if(active) finishPass(); else encoder=newEncoder();
 		for(layer in 0...t.layerCount) for(mip in 1...t.mipLevels) {
 			var g=device.createBindGroup({layout:mipLayout,entries:[{binding:0,resource:view(t,layer,mip-1)},{binding:1,resource:mipSampler}]});
 			var rp=encoder.beginRenderPass({colorAttachments:[{view:view(t,layer,mip),loadOp:Clear,storeOp:Store,clearValue:{r:0,g:0,b:0,a:0}}]});
@@ -638,13 +905,23 @@ class WebGPUDriver extends Driver {
 		else usage |= VERTEX;
 
 		var size = (b.getMemSize()+3)&~3;
-
-		return cast {buf:device.createBuffer({size:size,usage:usage}), id:nextId++, shadow:b.flags.has(IndexBuffer) && b.format.strideBytes == 2 ? haxe.io.Bytes.alloc(size) : null};
+		#if (hl && heaps_webgpu_transient_geometry)
+		if(frameOpen && b.flags.has(Transient) && !b.flags.has(IndexBuffer) && !b.flags.has(UniformBuffer)
+			&& !b.flags.has(ReadWriteBuffer) && size == b.getMemSize() && size > 0) {
+			var slice=reserveGeometry(size);
+			return cast {buf:slice.page.buffer,id:nextId++,encoderUse:-1,shadow:null,transient:slice};
+		}
+		#end
+		return cast {buf:device.createBuffer({size:size,usage:usage}), id:nextId++, encoderUse:-1, shadow:b.flags.has(IndexBuffer) && b.format.strideBytes == 2 ? haxe.io.Bytes.alloc(size) : null,transient:null};
 	}
 
 	override function disposeBuffer(b:h3d.Buffer) {
 		var d:WebGPUBufferData = b.vbuf;
-		if(d != null) retire(d.buf);
+		if(d != null) {
+			if(d.transient != null) return; // the page is owned by the frame
+			if(b.flags.has(UniformBuffer) || b.flags.has(ReadWriteBuffer)) invalidateResource(d.id);
+			retire(d.buf);
+		}
 	}
 
 	public function discardBuffer(b:h3d.Buffer) {
@@ -654,6 +931,21 @@ class WebGPUDriver extends Driver {
 
 	function writeBuffer(b:h3d.Buffer,offset:Int,bytes:haxe.io.Bytes,src:Int,size:Int) {
 		var d:WebGPUBufferData = b.vbuf;
+		#if (hl && heaps_webgpu_transient_geometry)
+		var slice=d.transient;
+		if(slice != null) {
+			if(!frameOpen || slice.frame != frameEpoch || slice.uploaded || offset != 0 || size != slice.size)
+				throw "WebGPU: transient vertex buffer requires one complete upload in its own frame";
+			// A partial submission may have flushed a reserved slice before
+			// its first upload. That slice cannot have been drawn yet, so
+			// a direct write to its disjoint range preserves ordering.
+			if(slice.offset < slice.page.uploaded)
+				device.queue.writeBufferRange(slice.page.buffer,slice.offset,bytes,src,size);
+			else slice.page.staging.blit(slice.offset,bytes,src,size);
+			slice.uploaded=true;
+			return;
+		}
+		#end
 		if(d.shadow != null) {
 			d.shadow.blit(offset,bytes,src,size);
 
@@ -662,8 +954,10 @@ class WebGPUDriver extends Driver {
 			bytes = d.shadow; src = offset; size = end-offset;
 		}
 
-		// copy in command order when a render encoder already exists
-		if(encoder != null) {
+		// Queue writes may precede the current encoder only if it has not
+		// referenced this buffer. Storage buffers retain the conservative path.
+		if(encoder != null && (d.encoderUse == encoderEpoch || b.flags.has(UniformBuffer) || b.flags.has(ReadWriteBuffer))) {
+			d.encoderUse = encoderEpoch;
 			finishPass();
 
 			var copy = device.createBuffer({size:size,usage:COPY_SRC,mappedAtCreation:true});
@@ -675,7 +969,13 @@ class WebGPUDriver extends Driver {
 			#end
 			encoder.copyBufferToBuffer(copy,0,d.buf,offset,size);
 			pendingFree.push(copy);
-		} else device.queue.writeBuffer(d.buf,offset,#if js new js.lib.Uint8Array(bytes.getData(),src,size) #else bytes.sub(src,size) #end);
+		} else {
+			#if js
+			device.queue.writeBuffer(d.buf,offset,new js.lib.Uint8Array(bytes.getData(),src,size));
+			#else
+			device.queue.writeBufferRange(d.buf,offset,bytes,src,size);
+			#end
+		}
 	}
 
 	override function uploadBufferBytes(b:h3d.Buffer,startVertex:Int,vertexCount:Int,buf:haxe.io.Bytes,bufPos:Int)
@@ -686,6 +986,20 @@ class WebGPUDriver extends Driver {
 		var arr:js.lib.Float32Array = buf.getNative();
 		writeBuffer(b,startVertex*b.format.strideBytes,haxe.io.Bytes.ofData(arr.buffer),arr.byteOffset+bufPos*4,vertexCount*b.format.strideBytes);
 		#else
+		#if (hl && heaps_webgpu_transient_geometry)
+		var d:WebGPUBufferData = b.vbuf;
+		var slice = d.transient;
+		if(slice != null && slice.offset >= slice.page.uploaded) {
+			var size = vertexCount*b.format.strideBytes;
+			var src = bufPos*4;
+			if(!frameOpen || slice.frame != frameEpoch || slice.uploaded || startVertex != 0 || size != slice.size)
+				throw "WebGPU: transient vertex buffer requires one complete upload in its own frame";
+			if(src < 0 || size > buf.length*4-src) throw haxe.io.Error.OutsideBounds;
+			(@:privateAccess slice.page.staging.b).blit(slice.offset,hl.Bytes.getArray(buf.getNative()),src,size);
+			slice.uploaded=true;
+			return;
+		}
+		#end
 		var bytes = hxd.platform.Memory.floatsToBytes(buf);
 		writeBuffer(b,startVertex*b.format.strideBytes,bytes,bufPos*4,vertexCount*b.format.strideBytes);
 		#end
@@ -697,19 +1011,26 @@ class WebGPUDriver extends Driver {
 		writeBuffer(b,startIndice*2,data,0,data.length);
 	}
 
-	function compileStage(source:hxsl.RuntimeShader.RuntimeShaderData,group:Int,locations:Map<String,Int>,compute = false,?depthSlots:Array<Bool>):Stage {
-		final out = new hxsl.WgslOut(group,locations,depthSlots);
+	function compileStage(source:hxsl.RuntimeShader.RuntimeShaderData,group:Int,locations:Map<String,Int>,compute = false,?depthSlots:Array<Bool>,?immediateOffsets:Map<Int,Int>):Stage {
+		final out = new hxsl.WgslOut(group,locations,depthSlots,immediateOffsets);
 		final s = new Stage();
+		#if (hl && heaps_webgpu_immediates)
+		if(immediateOffsets != null) for(v in source.data.vars) if(immediateOffsets.exists(v.id)) {
+			var range = {offset:immediateOffsets.get(v.id),size:v.type.size()*4};
+			s.immediateParams = range;
+		}
+		#end
 		s.source = out.run(source.data);
-		s.bindings = out.bindings;
+
 		s.module = device.createShaderModule({code:s.source});
 
 		var entries:Array<GPUBindGroupLayoutEntry> = [];
 		var visibility:GPUShaderStageFlags = compute ? COMPUTE : group == 0 ? VERTEX : FRAGMENT;
 		var texSlot = 0;
-		for(b in s.bindings) {
+		for(b in out.bindings) {
 			switch(b.variable.type) {
 				case TArray(t,_) if(t.match(TSampler(_,_))):
+					s.textures.push({binding:b.binding,type:t});
 					var dim:GPUTextureViewDimension = switch(t) {
 						case TSampler(T2D,false): D2;
 						case TSampler(T2D,true): D2_array;
@@ -722,9 +1043,12 @@ class WebGPUDriver extends Driver {
 					entries.push({binding:b.binding,visibility:visibility,texture:{sampleType:depth ? Depth : Float,viewDimension:dim}});
 					entries.push({binding:b.binding+1,visibility:visibility,sampler:{type:depth ? Non_filtering : Filtering}});
 				case TBuffer(_,_,kind):
+					s.buffers.push(b.binding);
 					entries.push({binding:b.binding,visibility:visibility,buffer:{type:kind == Uniform ? Uniform : kind == RW ? Storage : Read_only_storage}});
 				default:
-					entries.push({binding:b.binding,visibility:visibility,buffer:{type:Uniform, minBindingSize:b.variable.type.size()*4,hasDynamicOffset:true}});
+					var size = b.variable.type.size()*4;
+					(b.variable.kind == Global ? s.globals : s.params).push({binding:b.binding,size:size});
+					entries.push({binding:b.binding,visibility:visibility,buffer:{type:Uniform, minBindingSize:size,hasDynamicOffset:true}});
 					s.dynamicBindings.push(b.binding);
 			}
 		}
@@ -733,6 +1057,20 @@ class WebGPUDriver extends Driver {
 
 		return s;
 	}
+
+	#if (hl && heaps_webgpu_immediates)
+	static function packedUniform(data:hxsl.RuntimeShader.RuntimeShaderData,kind:VarKind):TVar {
+		var packed:TVar = null;
+		for(v in data.data.vars) if(v.kind == kind) switch(v.type) {
+			case TArray(TVec(4,VFloat),SConst(n)):
+				if(packed != null || n == 0) return null;
+				packed = v;
+			case TArray(TSampler(_,_),_) | TBuffer(_,_,_):
+			default: return null;
+		}
+		return packed;
+	}
+	#end
 
 	function compile(shader:hxsl.RuntimeShader,?vd:Array<Bool>,?fd:Array<Bool>,variant=""):Program {
 		var s = new Program();
@@ -747,9 +1085,31 @@ class WebGPUDriver extends Driver {
 			return s;
 		}
 
+		#if (hl && heaps_webgpu_immediates)
+		var limit = device.immediateLimit;
+		var vo:Map<Int,Int> = [], fo:Map<Int,Int> = [];
+		var size = 0;
+		function reserve(data:hxsl.RuntimeShader.RuntimeShaderData,kind:VarKind,offsets:Map<Int,Int>) {
+			var v = packedUniform(data,kind);
+			if(v == null) return;
+			var n = v.type.size()*4;
+			if(n > limit-size) return;
+			offsets.set(v.id,size);
+			size += n;
+		}
+		reserve(shader.vertex,Param,vo);
+		reserve(shader.fragment,Param,fo);
+		s.vertex = compileStage(shader.vertex,0,locations,false,vd,vo);
+		s.fragment = compileStage(shader.fragment,1,locations,false,fd,fo);
+		if(size > 0) {
+			s.immediateData = haxe.io.Bytes.alloc(size);
+			s.layout = device.createImmediatePipelineLayout({bindGroupLayouts:[s.vertex.layout,s.fragment.layout]},size);
+		} else s.layout = device.createPipelineLayout({bindGroupLayouts:[s.vertex.layout,s.fragment.layout]});
+		#else
 		s.vertex = compileStage(shader.vertex,0,locations,false,vd);
 		s.fragment = compileStage(shader.fragment,1,locations,false,fd);
 		s.layout = device.createPipelineLayout({bindGroupLayouts:[s.vertex.layout,s.fragment.layout]});
+		#end
 		s.format = BufferFormat.make([for(v in shader.vertex.data.vars) if(v.kind == Input) {name:v.name,type:InputFormat.fromHXSL(v.type)}]);
 
 		return s;
@@ -776,58 +1136,239 @@ class WebGPUDriver extends Driver {
 
 	override function setDepthBias(depthBias:Float,slopeScaledBias:Float) { this.depthBias = depthBias; slopeBias = slopeScaledBias; }
 
-	function uniform(data:hxd.impl.TypedArray.Float32Array,size:Int):{page:UniformPage,offset:Int} {
-		var alignment = #if js Std.int(device.limits.minUniformBufferOffsetAlignment) #else device.alignment #end;
+	// Bound the retained GPU allocation and its matching CPU staging bytes
+	// even when a frame temporarily uploads a very large mesh.
+	#if (hl && heaps_webgpu_transient_geometry)
+	function reserveGeometry(size:Int):TransientSlice {
+		var p = geometryPages.length == 0 ? null : geometryPages[geometryPages.length-1];
+		var offset = p == null ? 0 : p.used;
+		if(p == null || offset+size > p.buffer.size) {
+			p=freeGeometryPages.pop();
+			if(p != null) freeGeometryBytes-=p.buffer.size;
+			if(p == null || p.buffer.size<size) {
+				if(p != null) destroyUploadPage(p);
+				var capacity=Std.int(Math.max(256*1024,size));
+				p={buffer:device.createBuffer({size:capacity,usage:(VERTEX:GPUBufferUsageFlags)|COPY_DST}),
+					staging:haxe.io.Bytes.alloc(capacity),used:0,uploaded:0,id:nextId++,geometry:true};
+			}
+			geometryPages.push(p);
+			offset=0;
+		}
+		p.used=offset+size;
+		return {page:p,offset:offset,size:size,frame:frameEpoch,uploaded:false};
+	}
+	#end
+
+	function recycleUploadPage(page:UploadPage) {
+		if(page.geometry) {
+			if(disposed || lost || freeGeometryPages.length >= 8 || page.buffer.size > MAX_FREE_UPLOAD_BYTES-freeGeometryBytes) {
+				destroyUploadPage(page);
+				return;
+			}
+			page.used=page.uploaded=0;
+			freeGeometryBytes+=page.buffer.size;
+			freeGeometryPages.push(page);
+			return;
+		}
+		if (disposed || lost || freePages.length >= 8 || page.buffer.size > MAX_FREE_UPLOAD_BYTES - freePageBytes) {
+			destroyUploadPage(page);
+			return;
+		}
+		page.used = 0;
+		page.uploaded = 0;
+		freePageBytes += page.buffer.size;
+		freePages.push(page);
+	}
+
+	function reserveUpload(size:Int,alignment:Int):{page:UploadPage,offset:Int} {
 		var page = pages.length == 0 ? null : pages[pages.length-1];
 		var pos = page == null ? 0 : (page.used+alignment-1)&~(alignment-1);
 		if(page == null || pos+size > page.buffer.size) {
 			page = freePages.pop();
+			if (page != null) freePageBytes -= page.buffer.size;
 			if(page == null || page.buffer.size < size) {
-				if(page != null) page.buffer.destroy();
-				page = {buffer:device.createBuffer({size:Std.int(Math.max(1024*1024,size)),usage:(UNIFORM:GPUBufferUsageFlags)|COPY_DST}),used:0,id:nextId++};
+				if(page != null) destroyUploadPage(page);
+				var capacity = Std.int(Math.max(1024*1024,size));
+				page = {buffer:device.createBuffer({size:capacity,usage:(UNIFORM:GPUBufferUsageFlags)|COPY_DST}),staging:haxe.io.Bytes.alloc(capacity),used:0,uploaded:0,id:nextId++,geometry:false};
 			}
 
 			pages.push(page); pos = 0;
 		}
 
-		device.queue.writeBuffer(page.buffer,pos,#if js new js.lib.Float32Array(data.buffer,data.byteOffset,size>>2) #elseif hl @:privateAccess new haxe.io.Bytes(hl.Bytes.getArray(data.toData()),size) #else shaderBytes(data,size) #end);
 		page.used = pos+size;
-
 		return {page:page,offset:pos};
 	}
 
-	function sampler(t:h3d.mat.Texture):{sampler:GPUSampler,key:String} {
-		var key = '${t.wrap}:${t.filter}:${t.mipMap}:${t.startingMip}:${t.isDepth()}';
+	function uniform(data:hxd.impl.TypedArray.Float32Array,size:Int):{page:UploadPage,offset:Int} {
+		var alignment = #if js Std.int(device.limits.minUniformBufferOffsetAlignment) #else device.alignment #end;
+		var u = reserveUpload(size,alignment);
+		var page = u.page, pos = u.offset;
+		// A single batched draw typically uploads just two uniforms. Avoid
+		// staging/flush overhead on that path; large frames still coalesce
+		// their remaining uploads. Slices are disjoint, and the initial
+		// direct writes precede all staged writes in this submission.
+		if (uniformWrites++ < 2) {
+			device.queue.writeBuffer(page.buffer,pos,#if js new js.lib.Float32Array(data.buffer,data.byteOffset,size>>2) #elseif hl @:privateAccess new haxe.io.Bytes(hl.Bytes.getArray(data.toData()),size) #else shaderBytes(data,size) #end);
+			page.uploaded = page.used;
+			return u;
+		}
+		#if js
+		page.staging.blit(pos,haxe.io.Bytes.ofData(data.buffer),data.byteOffset,size);
+		#elseif hl
+		(@:privateAccess page.staging.b).blit(pos,hl.Bytes.getArray(data.toData()),0,size);
+		#else
+		page.staging.blit(pos,shaderBytes(data,size),0,size);
+		#end
+		return u;
+	}
+
+	// Every recorded draw refers to a distinct aligned slice. Coalesce the
+	// staged writes before *each* submission, including a mid-frame readback.
+	// A page stays alive until all commands that reference it have completed.
+	function flushUploadPages() {
+		flushPageList(pages);
+		if(geometryPages.length != 0) flushPageList(geometryPages);
+	}
+
+	function flushPageList(list:Array<UploadPage>) {
+		for (page in list) {
+			var offset = page.uploaded;
+			var size = page.used - offset;
+			if (size == 0) continue;
+			#if js
+			device.queue.writeBuffer(page.buffer,offset,new js.lib.Uint8Array(page.staging.getData(),offset,size));
+			#else
+			device.queue.writeBufferRange(page.buffer,offset,page.staging,offset,size);
+			#end
+			page.uploaded = page.used;
+		}
+	}
+
+	function sampler(t:h3d.mat.Texture):SamplerEntry {
+		// Texture's startingMip is a four-bit field; the enum values fit
+		// in two bits each. Encode the whole sampler state without strings.
+		var depth = t.isDepth();
+		var key = t.wrap.getIndex() | (t.filter.getIndex() << 2) | (t.mipMap.getIndex() << 4) | (t.startingMip << 6) | (depth ? 1 << 10 : 0);
+		var data:WebGPUTextureData = t.t;
+		if(data.samplerKey == key && data.samplerBinding != null) return data.samplerBinding;
 		var s = samplers.get(key);
 		if(s == null) {
 			var mode:GPUAddressMode = switch(t.wrap) {case Clamp:Clamp_to_edge;case Repeat:Repeat;case Mirror:Mirror_repeat;};
-			var filter:GPUFilterMode = t.filter == Nearest || t.isDepth() ? Nearest : Linear;
-			s = device.createSampler({addressModeU:mode,addressModeV:mode,addressModeW:mode,magFilter:filter,minFilter:filter,mipmapFilter:t.mipMap == Linear && !t.isDepth() ? Linear : Nearest,lodMinClamp:t.startingMip});
+			var filter:GPUFilterMode = t.filter == Nearest || depth ? Nearest : Linear;
+			var handle=device.createSampler({addressModeU:mode,addressModeV:mode,addressModeW:mode,magFilter:filter,minFilter:filter,mipmapFilter:t.mipMap == Linear && !depth ? Linear : Nearest,lodMinClamp:t.startingMip});
+			var id=nextId++;
+			s={sampler:handle,id:id,binding:{resource:handle,key:id,texture:null}};
 			samplers.set(key,s);
 		}
+		data.samplerKey = key;
+		data.samplerBinding = s;
+		return s;
+	}
 
-		return {sampler:s,key:key};
+	// Entries are immutable: depth variants shallow-copy the resource array.
+	inline function setResource(stage:Stage,binding:Int,key:Int,resource:GPUBindingResource,?texture:h3d.mat.Texture) {
+		var old = stage.resources[binding];
+		if (old == null || old.key != key) {
+			stage.resources[binding] = {resource:resource,key:key,texture:texture};
+			stage.resourcesDirty = true;
+		}
+	}
+
+	// Texture.realloc can issue arbitrary rendering commands. Save the original
+	// program's uploaded binding state and the caller's scratch shader buffers
+	// only on this rare path, not for each ordinary draw.
+	function ensureShaderTextures(buffers:h3d.shader.Buffers) {
+		var original = current;
+		var shader = original.shader;
+		var needs = false;
+		for(i in 0...shader.vertex.texturesCount) {
+			var t = buffers.vertex.tex[i];
+			if(t != null && t.t == null && !t.isDisposed()) {needs = true; break;}
+		}
+		if(!needs && shader.fragment != null) for(i in 0...shader.fragment.texturesCount) {
+			var t = buffers.fragment.tex[i];
+			if(t != null && t.t == null && !t.isDisposed()) {needs = true; break;}
+		}
+		if(!needs) return;
+
+		var originalPass = pass;
+		var originalZone = zone;
+		var originalDepthBias = depthBias, originalSlopeBias = slopeBias;
+		var vr = original.vertex.resources.copy(), vo = original.vertex.offsets.copy();
+		var fr = original.fragment == null ? null : original.fragment.resources.copy();
+		var fo = original.fragment == null ? null : original.fragment.offsets.copy();
+		#if (hl && heaps_webgpu_immediates)
+		var immediate = original.immediateData == null ? null : original.immediateData.sub(0,original.immediateData.length);
+		#end
+		var vb = copyShaderBuffers(buffers.vertex);
+		var fb = copyShaderBuffers(buffers.fragment);
+		for(i in 0...shader.vertex.texturesCount) {
+			var t = vb.tex[i];
+			if(t != null && !t.isDisposed()) t.checkAlloc();
+		}
+		if(shader.fragment != null) for(i in 0...shader.fragment.texturesCount) {
+			var t = fb.tex[i];
+			if(t != null && !t.isDisposed()) t.checkAlloc();
+		}
+		buffers.vertex = vb;
+		buffers.fragment = fb;
+		current = original;
+		pass = originalPass;
+		depthBias = originalDepthBias;
+		slopeBias = originalSlopeBias;
+		@:privateAccess h3d.Engine.getCurrent().flushTarget();
+		zone = originalZone;
+		original.vertex.resources = vr;
+		original.vertex.offsets = vo;
+		original.vertex.resourcesDirty = true;
+		if(original.fragment != null) {
+			original.fragment.resources = fr;
+			original.fragment.offsets = fo;
+			original.fragment.resourcesDirty = true;
+		}
+		#if (hl && heaps_webgpu_immediates)
+		if(immediate != null) original.immediateData = immediate;
+		#end
+	}
+
+	static function copyShaderBuffers(source:h3d.shader.Buffers.ShaderBuffers):h3d.shader.Buffers.ShaderBuffers {
+		var out = new h3d.shader.Buffers.ShaderBuffers();
+		out.globals = new hxd.impl.TypedArray.Float32Array(source.globals.length);
+		out.params = new hxd.impl.TypedArray.Float32Array(source.params.length);
+		for(i in 0...source.globals.length) out.globals[i] = source.globals[i];
+		for(i in 0...source.params.length) out.params[i] = source.params[i];
+		out.tex = source.tex.copy();
+		if(source.buffers != null) out.buffers = source.buffers.copy();
+		if(source.texHandles != null) out.texHandles = source.texHandles.copy();
+		if(source.bufHandles != null) out.bufHandles = source.bufHandles.copy();
+		return out;
 	}
 
 	override function uploadShaderBuffers(buffers:h3d.shader.Buffers,which:h3d.shader.Buffers.BufferKind) {
 		if(current == null) return;
 		if(which == Textures) {
+			ensureShaderTextures(buffers);
 			var sh = current.shader;
-			var vd = [for(i in 0...sh.vertex.texturesCount) buffers.vertex.tex[i] != null && buffers.vertex.tex[i].isDepth()];
-			var fd = sh.fragment == null ? [] : [for(i in 0...sh.fragment.texturesCount) buffers.fragment.tex[i] != null && buffers.fragment.tex[i].isDepth()];
-			var hasDepth = vd.indexOf(true) >= 0 || fd.indexOf(true) >= 0;
-			var variant = hasDepth ? vd.join(",") + "|" + fd.join(",") : "";
+			// Normal color-only draws need neither temporary arrays nor a string key.
+			var vd = depthSignature(buffers.vertex,sh.vertex.texturesCount);
+			var fd = sh.fragment == null ? null : depthSignature(buffers.fragment,sh.fragment.texturesCount);
+			var variant = vd != null || fd != null ? (vd == null ? "" : vd.join(",")) + "|" + (fd == null ? "" : fd.join(",")) : "";
 			if(variant != current.variant) {
 				var key = sh.id + ":" + variant;
 				var next = variant == "" ? programs.get(sh.id) : variants.get(key);
 				if(next == null) {next = compile(sh,vd,fd,variant);variants.set(key,next);}
+				next.vertex.resourcesDirty = true;
 				next.vertex.resources = current.vertex.resources.copy();
 				next.vertex.offsets = current.vertex.offsets.copy();
 				if(next.fragment != null) {
+					next.fragment.resourcesDirty = true;
 					next.fragment.resources = current.fragment.resources.copy();
 					next.fragment.offsets = current.fragment.offsets.copy();
 				}
 
+				#if (hl && heaps_webgpu_immediates)
+				if(next.immediateData != null) next.immediateData.blit(0,current.immediateData,0,next.immediateData.length);
+				#end
 				current = next;
 			}
 		}
@@ -837,78 +1378,174 @@ class WebGPUDriver extends Driver {
 	}
 
 	function fill(stage:Stage,buffers:h3d.shader.Buffers.ShaderBuffers,which:h3d.shader.Buffers.BufferKind) {
-		var texIndex = 0;
-		var bufIndex = 0;
-		for(b in stage.bindings) {
-			switch(b.variable.type) {
-				case TArray(t,_) if(t.match(TSampler(_,_))):
-					if(which == Textures) {
-						var tex = buffers.tex[texIndex];
-						if(tex == null || tex.isDisposed()) {
-							tex = switch(t) {
-								case TSampler(TCube,false): h3d.mat.Texture.defaultCubeTexture();
-								case TSampler(T3D,false): h3d.mat.Texture3D.default3DTexture();
-								case TSampler(_,true): h3d.mat.TextureArray.defaultArrayTexture();
-								default: h3d.mat.Texture.fromColor(h3d.mat.Defaults.loadingTextureColor);
-							};
-						}
-
-						tex.checkAlloc();
-						if(tex.t == null) throw "WebGPU: disposed shader texture";
-						tex.lastFrame = hxd.Timer.frameCount;
-
-						var d:WebGPUTextureData = tex.t;
-						var s = sampler(tex);
-						stage.resources[b.binding] = {resource:d.view,key:"t"+d.id,texture:tex};
-						stage.resources[b.binding+1] = {resource:s.sampler,key:"s"+s.key};
+		switch(which) {
+			case Globals | Params:
+				#if (hl && heaps_webgpu_immediates)
+				var range = which == Params ? stage.immediateParams : null;
+				if(range != null) {
+					var input = buffers.params;
+					(@:privateAccess current.immediateData.b).blit(range.offset,hl.Bytes.getArray(input.toData()),0,range.size);
+				}
+				#end
+				var data = which == Globals ? buffers.globals : buffers.params;
+				for(b in (which == Globals ? stage.globals : stage.params)) {
+					var u = uniform(data,b.size);
+					setResource(stage,b.binding,u.page.id,({buffer:u.page.buffer,size:b.size}:GPUBufferBinding));
+					stage.offsets[b.binding] = u.offset;
+				}
+			case Textures:
+				for(i=>b in stage.textures) {
+					var tex = buffers.tex[i];
+					if(tex == null || tex.isDisposed()) {
+						tex = switch(b.type) {
+							case TSampler(TCube,false): h3d.mat.Texture.defaultCubeTexture();
+							case TSampler(T3D,false): h3d.mat.Texture3D.default3DTexture();
+							case TSampler(_,true): h3d.mat.TextureArray.defaultArrayTexture();
+							default: h3d.mat.Texture.fromColor(h3d.mat.Defaults.loadingTextureColor);
+						};
 					}
-
-					texIndex++;
-				case TBuffer(_,_,_):
-					if(which == Buffers) {
-						var buf = buffers.buffers[bufIndex];
-						var d:WebGPUBufferData = buf.vbuf;
-						stage.resources[b.binding] = {resource:{buffer:d.buf},key:"b"+d.id};
+					tex.checkAlloc();
+					if(tex.t == null) throw "WebGPU: disposed shader texture";
+					tex.lastFrame = hxd.Timer.frameCount;
+					var d:WebGPUTextureData = tex.t;
+					var s = sampler(tex);
+					if(stage.resources[b.binding] != d.binding) {
+						stage.resources[b.binding] = d.binding;
+						stage.resourcesDirty = true;
 					}
-
-					bufIndex++;
-				default:
-					if((which == Globals && b.variable.kind == Global) || (which == Params && b.variable.kind == Param)) {
-						var size = b.variable.type.size()*4;
-						var u = uniform(which == Globals ? buffers.globals : buffers.params,size);
-						stage.resources[b.binding] = {resource:{buffer:u.page.buffer,size:size},key:"u"+u.page.id};
-						stage.offsets[b.binding] = u.offset;
+					if(stage.resources[b.binding+1] != s.binding) {
+						stage.resources[b.binding+1] = s.binding;
+						stage.resourcesDirty = true;
 					}
+				}
+			case Buffers:
+				for(i=>binding in stage.buffers) {
+					var buf = buffers.buffers[i];
+					var d:WebGPUBufferData = buf.vbuf;
+					setResource(stage,binding,d.id,({buffer:d.buf}:GPUBufferBinding));
+				}
+		}
+	}
+
+	static function depthSignature(buffers:h3d.shader.Buffers.ShaderBuffers,count:Int):Array<Bool> {
+		var signature:Array<Bool> = null;
+		for(i in 0...count) {
+			var tex = buffers.tex[i];
+			var depth = tex != null && tex.isDepth();
+			if(depth && signature == null) signature = [for(_ in 0...count) false];
+			if(signature != null) signature[i] = depth;
+		}
+		return signature;
+	}
+
+	// A cached group retains the referenced native resources. Remove entries
+	// when their logical texture/buffer/page is disposed, not just when the
+	// stage reaches its arbitrary cache limit.
+	function evictGroup(entry:StageGroup) {
+		var stage = entry.stage;
+		var bucket = stage.groups.get(entry.hash);
+		if(bucket == null || !bucket.remove(entry)) return;
+		if(bucket.length == 0) stage.groups.remove(entry.hash);
+		stage.groupCount--;
+		for(id in entry.keys) if(id != 0) {
+			var refs = resourceGroups.get(id);
+			if(refs != null) {
+				refs.remove(entry);
+				if(refs.length == 0) resourceGroups.remove(id);
 			}
 		}
+		if(stage.lastGroup == entry.group) {
+			stage.lastGroup = null;
+			stage.resourcesDirty = true;
+		}
+		for(i in 0...boundGroups.length) if(boundGroups[i] == entry.group) boundGroups[i] = null;
+		// Native command buffers retain their dependencies; defer explicit
+		// close until the logical frame has completed.
+		#if !js
+		retire(entry.group);
+		#end
+	}
+
+	function clearStageGroups(stage:Stage) {
+		var entries = [for(bucket in stage.groups) for(entry in bucket) entry];
+		for(entry in entries) evictGroup(entry);
+	}
+
+	function invalidateResource(id:Int) {
+		var refs = resourceGroups.get(id);
+		if(refs != null) while(refs.length > 0) {
+			var entry = refs[refs.length-1];
+			invalidateStageResource(entry.stage,id);
+			evictGroup(entry);
+		}
+		if(current != null) {
+			invalidateStageResource(current.vertex,id);
+			if(current.fragment != null) invalidateStageResource(current.fragment,id);
+		}
+	}
+
+	inline function invalidateStageResource(stage:Stage,id:Int) {
+		for(i in 0...stage.resources.length) {
+			var r = stage.resources[i];
+			if(r != null && r.key == id) {stage.resources[i] = null;stage.resourcesDirty = true;}
+		}
+	}
+
+	function destroyUploadPage(page:UploadPage) {
+		invalidateResource(page.id);
+		page.buffer.destroy();
 	}
 
 	function bind(stage:Stage,group:Int,?compute:GPUComputePassEncoder) {
 		if(stage.resources.length == 0) return;
-		var same = stage.lastGroup != null && stage.resources.length == stage.lastKeys.length;
-		for(i => r in stage.resources) {
-			if(r != null && r.texture != null) {
-				var t:h3d.mat.Texture = r.texture;
-				t.lastFrame = hxd.Timer.frameCount;
-			}
-			if(same && stage.lastKeys[i] != (r == null ? "-" : r.key)) same = false;
+		var same = stage.lastGroup != null && !stage.resourcesDirty;
+		if(stage.lastUseFrame != hxd.Timer.frameCount) {
+			stage.lastUseFrame = hxd.Timer.frameCount;
+			for(r in stage.resources) if(r != null && r.texture != null) r.texture.lastFrame = hxd.Timer.frameCount;
 		}
 		var g = stage.lastGroup;
 		if(!same) {
 			var keys = stage.lastKeys;
 			keys.resize(stage.resources.length);
-			for(i => r in stage.resources) keys[i] = r == null ? "-" : r.key;
-			var key = keys.join("|");
-			g = stage.groups.get(key);
+			var hash = 0;
+			for(i => r in stage.resources) {
+				var id = r == null ? 0 : r.key;
+				keys[i] = id;
+				hash = (hash * 31 + id) | 0;
+			}
+			var bucket = stage.groups.get(hash);
+			g = null;
+			if (bucket != null) {
+				for (entry in bucket) {
+					if (entry.keys.length != keys.length) continue;
+					var equal = true;
+					for (i in 0...keys.length)
+						if (entry.keys[i] != keys[i]) {equal = false; break;}
+					if (equal) {g = entry.group; break;}
+				}
+			}
 			if(g == null) {
-				var entries = [for(i=>r in stage.resources) if(r != null) {binding:i,resource:cast r.resource}];
+				var entries = [for(i=>r in stage.resources) if(r != null) {binding:i,resource:r.resource}];
 				g = device.createBindGroup({layout:stage.layout,entries:entries});
-
-				// bounded cache; WebGPU owns the submitted references
-				if(Lambda.count(stage.groups) >= 512) stage.groups.clear();
-				stage.groups.set(key,g);
+				// Full keys are compared inside each hash bucket. Clearing
+				// the bounded cache cannot invalidate submitted commands.
+				if(stage.groupCount >= 512) {
+					clearStageGroups(stage);
+					bucket = null;
+				}
+				if (bucket == null) {bucket = []; stage.groups.set(hash,bucket);}
+				var entry:StageGroup = {keys:keys.copy(),group:g,stage:stage,hash:hash};
+				bucket.push(entry);
+				stage.groupCount++;
+				// Record dependencies only on a cache miss, not per draw.
+				for(id in entry.keys) if(id != 0) {
+					var refs = resourceGroups.get(id);
+					if(refs == null) {refs = []; resourceGroups.set(id,refs);}
+					if(refs.indexOf(entry) < 0) refs.push(entry);
+				}
 			}
 			stage.lastGroup = g;
+			stage.resourcesDirty = false;
 		}
 
 		var offsets = compute == null ? boundOffsets[group] : stage.dynamicOffsets;
@@ -928,11 +1565,31 @@ class WebGPUDriver extends Driver {
 		} else compute.setBindGroup(group,g,offsets);
 	}
 
+	var singleBuffer:Array<h3d.Buffer> = [null];
+	var lastSingleData:WebGPUBufferData;
+	var lastSingleFormat:BufferFormat;
+	var lastSingleBufferFormat:BufferFormat;
 	override function selectBuffer(buffer:h3d.Buffer) {
-		selectMultiBuffers(null,[buffer]);
+		var d:WebGPUBufferData = buffer.vbuf;
+		if(lastSingleData == d && lastSingleFormat == current.format) return;
+		// A different allocation of the same single-buffer layout only changes
+		// the vertex resources, not the shader-to-attribute mapping.
+		if(lastSingleBufferFormat == buffer.format && lastSingleFormat == current.format) {
+			for(s in streams) {s.buffer=d.buf;s.data=d;}
+			lastSingleData=d;
+			return;
+		}
+		singleBuffer[0] = buffer;
+		selectMultiBuffers(null,singleBuffer);
+		lastSingleData=d;
+		lastSingleFormat=current.format;
+		lastSingleBufferFormat=buffer.format;
+		singleBuffer[0] = null;
 	}
 
 	override function selectMultiBuffers(format:hxd.BufferFormat.MultiFormat,buffers:Array<h3d.Buffer>) {
+		lastSingleData = null;
+		lastSingleBufferFormat = null;
 		var map = format == null ? buffers[0].format.resolveMapping(current.format) : format.resolveMapping(current.format);
 		// the mapping is cached by BufferFormat; buffer allocations may still change
 		if(streamMapping == map && streamFormat == current.format) {
@@ -943,6 +1600,7 @@ class WebGPUDriver extends Driver {
 				for(s in streams) {
 					var d:WebGPUBufferData = buffers[s.bufferIndex].vbuf;
 					s.buffer = d.buf;
+					s.data = d;
 				}
 				return;
 			}
@@ -969,7 +1627,7 @@ class WebGPUDriver extends Driver {
 
 			var stream = byBuffer.get(m.bufferIndex);
 			if(stream == null) {
-				stream = {bufferIndex:m.bufferIndex,buffer:d.buf,stride:b.format.strideBytes,attributes:[]};
+				stream = {bufferIndex:m.bufferIndex,buffer:d.buf,data:d,stride:b.format.strideBytes,attributes:[]};
 				byBuffer.set(m.bufferIndex,stream);streams.push(stream);
 			}
 
@@ -984,6 +1642,11 @@ class WebGPUDriver extends Driver {
 	static var CMP:Array<GPUCompareFunction> = [Always,Never,Equal,Not_equal,Greater,Greater_equal,Less,Less_equal];
 	static var OP:Array<GPUBlendOperation> = [Add,Subtract,Reverse_subtract,Min,Max];
 	static var BLEND:Array<GPUBlendFactor> = [One,Zero,Src_alpha,Src,Dst_alpha,Dst,One_minus_src_alpha,One_minus_src,One_minus_dst_alpha,One_minus_dst,Constant,Constant,One_minus_constant,One_minus_constant,Src_alpha_saturated];
+
+	static inline function attachmentMask(packed:Int,index:Int):Int {
+		var mask = (packed >>> (index*4)) & 15;
+		return index == 0 || mask != 0 ? mask : packed & 15;
+	}
 
 	function pipeline():GPURenderPipeline {
 		var stencil = pass.stencil;
@@ -1003,7 +1666,7 @@ class WebGPUDriver extends Driver {
 		var p = current.pipelines.get(key);
 		if(p == null) {
 			var layouts:Array<GPUVertexBufferLayout> = [for(s in streams) {arrayStride:s.stride,attributes:s.attributes}];
-			var targets:Array<GPUColorTargetState> = [for(f in colorFormats) {format:f,writeMask:pass.colorMask,blend:pass.blendSrc == One && pass.blendDst == Zero && pass.blendAlphaSrc == One && pass.blendAlphaDst == Zero && pass.blendOp == Add && pass.blendAlphaOp == Add ? #if js js.Lib.undefined #else null #end : {color:{operation:OP[pass.blendOp.getIndex()],srcFactor:BLEND[pass.blendSrc.getIndex()],dstFactor:BLEND[pass.blendDst.getIndex()]},alpha:{operation:OP[pass.blendAlphaOp.getIndex()],srcFactor:BLEND[pass.blendAlphaSrc.getIndex()],dstFactor:BLEND[pass.blendAlphaDst.getIndex()]}}}];
+			var targets:Array<GPUColorTargetState> = [for(i=>f in colorFormats) {format:f,writeMask:attachmentMask(pass.colorMask,i),blend:pass.blendSrc == One && pass.blendDst == Zero && pass.blendAlphaSrc == One && pass.blendAlphaDst == Zero && pass.blendOp == Add && pass.blendAlphaOp == Add ? #if js js.Lib.undefined #else null #end : {color:{operation:OP[pass.blendOp.getIndex()],srcFactor:BLEND[pass.blendSrc.getIndex()],dstFactor:BLEND[pass.blendDst.getIndex()]},alpha:{operation:OP[pass.blendAlphaOp.getIndex()],srcFactor:BLEND[pass.blendAlphaSrc.getIndex()],dstFactor:BLEND[pass.blendAlphaDst.getIndex()]}}}];
 			var desc:GPURenderPipelineDescriptor = {layout:current.layout,vertex:{module:current.vertex.module,entryPoint:"main",buffers:layouts},fragment:{module:current.fragment.module,entryPoint:"main",targets:targets},primitive:{topology:Triangle_list,frontFace:CW,cullMode:switch(pass.culling){case Back:Back;case Front:Front;default:None;}}};
 			if(depthFormat != null) {
 				desc.depthStencil = {format:depthFormat,depthWriteEnabled:pass.depthWrite && !depthReadOnly,depthCompare:CMP[pass.depthTest.getIndex()],depthBias:Std.int(depthBias),depthBiasSlopeScale:slopeBias};
@@ -1032,7 +1695,7 @@ class WebGPUDriver extends Driver {
 		if(current == null || current.compute == null)throw "WebGPU: no compute shader selected";
 
 		var active = encoder != null;
-		if(active) finishPass(); else encoder = device.createCommandEncoder();
+		if(active) finishPass(); else encoder = newEncoder();
 
 		var cp = encoder.beginComputePass();
 		cp.setPipeline(current.compute);
@@ -1050,10 +1713,21 @@ class WebGPUDriver extends Driver {
 		var stride=from.format.strideBytes;
 		if(((fromVertex*stride|toVertex*stride|vertexCount*stride)&3)!=0)return false;
 
+		if(fromVertex < 0 || toVertex < 0 || vertexCount < 0
+			|| fromVertex > from.vertices - vertexCount || toVertex > to.vertices - vertexCount) return false;
+		if(vertexCount == 0 || (from == to && fromVertex == toVertex)) return true;
+		// WebGPU forbids copying a buffer to itself, even non-overlapping ranges.
+		if(from == to) return false;
 		var a:WebGPUBufferData=from.vbuf;var b:WebGPUBufferData=to.vbuf;
+		if(a.transient != null || b.transient != null) return false;
+		// The shadow is authoritative for 16-bit index writes that need 4-byte alignment.
+		// Do not accept copies from a source whose contents we cannot track.
+		if(b.shadow != null && a.shadow == null) return false;
 		var active=encoder!=null;
-		if(active)finishPass();else encoder=device.createCommandEncoder();
+		if(active)finishPass();else encoder=newEncoder();
+		a.encoderUse = b.encoderUse = encoderEpoch;
 		encoder.copyBufferToBuffer(a.buf,fromVertex*stride,b.buf,toVertex*stride,vertexCount*stride);
+		if(b.shadow != null) b.shadow.blit(toVertex*stride,a.shadow,fromVertex*stride,vertexCount*stride);
 		if(!active)submit();
 
 		return true;
@@ -1061,16 +1735,17 @@ class WebGPUDriver extends Driver {
 
 	function bufferReadback(b:h3d.Buffer,startVertex:Int,vertexCount:Int):{staging:GPU_Buffer,offset:Int,size:Int} {
 		var d:WebGPUBufferData=b.vbuf;
+		if(d.transient != null) throw "WebGPU: transient geometry cannot be read back";
 		var offset=startVertex*b.format.strideBytes;
 		var size=vertexCount*b.format.strideBytes;
 		var aligned=offset&~3;
 		var length=((offset+size+3)&~3)-aligned;
 		var staging=device.createBuffer({size:length,usage:(MAP_READ:GPUBufferUsageFlags)|COPY_DST});
 		var active=encoder!=null;
-		if(active)finishPass();else encoder=device.createCommandEncoder();
+		if(active)finishPass();else encoder=newEncoder();
 		encoder.copyBufferToBuffer(d.buf,aligned,staging,0,length);
-		device.queue.submit([encoder.finish()]);
-		encoder=active?device.createCommandEncoder():null;
+		submitEncoder();
+		encoder=active?newEncoder():null;
 
 		return {staging:staging,offset:offset-aligned,size:size};
 	}
@@ -1083,7 +1758,7 @@ class WebGPUDriver extends Driver {
         from.checkAlloc();
         to.checkAlloc();
         var active = encoder != null;
-        if (active) finishPass(); else encoder = device.createCommandEncoder();
+        if (active) finishPass(); else encoder = newEncoder();
         for (mip in 0...from.mipLevels) {
             var w = hxd.Math.imax(1,from.width >> mip), h = hxd.Math.imax(1,from.height >> mip);
             #if js
@@ -1139,10 +1814,10 @@ class WebGPUDriver extends Driver {
 		var stride=hxd.Pixels.calcStride(w,format), row=(stride+255)&~255;
 		var staging=device.createBuffer({size:row*h,usage:(MAP_READ:GPUBufferUsageFlags)|COPY_DST});
 		var active=encoder!=null;
-		if(active)finishPass();else encoder=device.createCommandEncoder();
+		if(active)finishPass();else encoder=newEncoder();
 		encoder.copyTextureToBuffer({texture:d.tex,mipLevel:mipLevel,origin:{x:x,y:y,z:layer}},{buffer:staging,bytesPerRow:row,rowsPerImage:h},{width:w,height:h,depthOrArrayLayers:1});
-		device.queue.submit([encoder.finish()]);
-		encoder=active?device.createCommandEncoder():null;
+		submitEncoder();
+		encoder=active?newEncoder():null;
 		staging.mapAsync(READ).then(_ -> {
 			var bytes=haxe.io.Bytes.ofData(staging.getMappedRange());
 			var p=hxd.Pixels.alloc(w,h,format);
@@ -1159,10 +1834,10 @@ class WebGPUDriver extends Driver {
 		var row = (stride+255)&~255;
 		var staging = device.createBuffer({size:row*h,usage:(MAP_READ:GPUBufferUsageFlags)|COPY_DST});
 		var active = encoder != null;
-		if(active) finishPass(); else encoder = device.createCommandEncoder();
+		if(active) finishPass(); else encoder = newEncoder();
 		encoder.copyTextureToBuffer(tex,staging,w,h,row,mip,layer,x,y);
-		device.queue.submit([encoder.finish()]);
-		encoder = active ? device.createCommandEncoder() : null;
+		submitEncoder();
+		encoder = active ? newEncoder() : null;
 
 		var data = haxe.io.Bytes.alloc(row*h);
 		if(!device.readBuffer(staging,data)) {staging.destroy();throw "WebGPU readback failed";}
@@ -1218,14 +1893,30 @@ class WebGPUDriver extends Driver {
 			renderPass.setScissorRect(zone[0],zone[1],zone[2],zone[3]);
 			boundZone = zone;
 		}
+		#if (hl && heaps_webgpu_immediates)
+		if(current.immediateData != null) renderPass.setImmediates(current.immediateData);
+		#end
 		bind(current.vertex,0);
 		bind(current.fragment,1);
-		for(i=>s in streams) if(boundVertices[i] != s.buffer) {
-			renderPass.setVertexBuffer(i,s.buffer);
-			boundVertices[i] = s.buffer;
+		for(i=>s in streams) {
+			s.data.encoderUse = encoderEpoch;
+			#if (hl && heaps_webgpu_transient_geometry)
+			var slice=s.data.transient;
+			if(slice != null && (!slice.uploaded || slice.frame != frameEpoch || !frameOpen))
+				throw "WebGPU: transient geometry was not uploaded or is out of frame";
+			#end
+			if(boundVertices[i] != s.data) {
+				#if (hl && heaps_webgpu_transient_geometry)
+				if(slice != null) renderPass.setVertexBufferRange(i,s.buffer,slice.offset,slice.size);
+				else
+				#end
+				renderPass.setVertexBuffer(i,s.buffer);
+				boundVertices[i] = s.data;
+			}
 		}
 
 		var d:WebGPUBufferData = ibuf.vbuf;
+		d.encoderUse = encoderEpoch;
 		var indexFormat:GPUIndexFormat = ibuf.format.strideBytes == 2 ? Uint16 : Uint32;
 		if(boundIndex != d.buf || boundIndexFormat != indexFormat) {
 			renderPass.setIndexBuffer(d.buf,indexFormat);
@@ -1236,7 +1927,8 @@ class WebGPUDriver extends Driver {
     }
 
     override function draw(ibuf:h3d.Buffer,startIndex:Int,ntriangles:Int) {
-        if (prepareDraw(ibuf)) renderPass.drawIndexed(ntriangles*3,1,startIndex,0,0);
+        if (!prepareDraw(ibuf)) return;
+        renderPass.drawIndexed(ntriangles*3,1,startIndex,0,0);
     }
 
     // CPU-authored indirect commands use ordinary indexed instancing.

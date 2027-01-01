@@ -24,8 +24,10 @@ class WgslOut {
 	var group:Int;
 	var depthSlots:Array<Bool>;
 	var depthNames:Map<String,Bool> = [];
+	var immediateOffsets:Map<Int,Int>;
 
-	public function new(group:Int, ?locations:Map<String,Int>, ?depthSlots:Array<Bool>) {
+	public function new(group:Int, ?locations:Map<String,Int>, ?depthSlots:Array<Bool>, ?immediateOffsets:Map<Int,Int>) {
+		this.immediateOffsets = immediateOffsets == null ? [] : immediateOffsets;
 		this.group = group;
 		this.depthSlots = depthSlots == null ? [] : depthSlots;
 		this.locations = locations == null ? [] : locations;
@@ -321,6 +323,7 @@ class WgslOut {
 		var input = [];
 		var output = [];
 		var globals = [];
+		var immediateFields:Array<{variable:TVar,offset:Int}> = [];
 		var loc = 0;
 		var outLoc = 0;
 		var binding = 0;
@@ -370,6 +373,9 @@ class WgslOut {
 
 							var storage = k == Uniform ? "uniform" : k == RW ? "storage, read_write" : "storage, read";
 							globals.push('@group($group) @binding(${binding++}) var<$storage> $n: ${ty(v.type)};');
+						case TArray(TVec(4,VFloat),SConst(_)) if(immediateOffsets.exists(v.id)):
+							immediateFields.push({variable:v,offset:immediateOffsets.get(v.id)});
+							access.set(v.id,"_immediate." + n);
 						default:
 							bindings.push({variable:v,binding:binding,slot:0});
 							globals.push('@group($group) @binding(${binding++}) var<uniform> $n: ${ty(v.type)};');
@@ -379,6 +385,18 @@ class WgslOut {
 			}
 		}
 
+		if(immediateFields.length > 0) {
+			immediateFields.sort((a,b) -> a.offset-b.offset);
+			var fields = [];
+			var pos = 0;
+			for(f in immediateFields) {
+				if(f.offset > pos) fields.push('pad$pos: array<vec4f,${(f.offset-pos)>>4}>,');
+				fields.push('${name(f.variable)}: ${ty(f.variable.type)},');
+				pos = f.offset + f.variable.type.size()*4;
+			}
+			globals.push('struct ImmediateParams { '+fields.join(" ")+' }');
+			globals.push('var<immediate> _immediate: ImmediateParams;');
+		}
 		var prologue = [];
 		for(g in [VertexID,InstanceID,FragCoord,FrontFacing,ComputeVar_GlobalInvocation,ComputeVar_LocalInvocation,ComputeVar_LocalInvocationIndex,ComputeVar_WorkGroup]) if(builtins.exists(g)) {
 			var builtin = switch(g) {case VertexID:"vertex_index";case InstanceID:"instance_index";case FragCoord:"position";case FrontFacing:"front_facing";case ComputeVar_GlobalInvocation:"global_invocation_id";case ComputeVar_LocalInvocation:"local_invocation_id";case ComputeVar_LocalInvocationIndex:"local_invocation_index";case ComputeVar_WorkGroup:"workgroup_id";default:"";};

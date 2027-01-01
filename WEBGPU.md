@@ -69,12 +69,65 @@ selection independently.
   CPU-authored indexed instancing and command buffers.
 - Frames with a minimized/occluded surface are skipped without failing the app.
 - Feature flags are conservative. GPU-driven indirect-count draws, bindless,
-  GPU timestamps, wireframe, DLSS/FSR and MSAA are not implemented in this branch.
+  wireframe, DLSS/FSR and MSAA are not implemented in this branch. Native GPU timestamps are available through the opt-in below.
   Compute primitives exist but compute/storage integration is not advertised as
   a complete supported feature. The browser's readback API is async; synchronous
-  texture/screen readback is only implemented natively. The native SDK bundles
-  for Windows/Linux are configured but not runtime-verified here.
+  texture/screen readback is only implemented natively. The native SDK bundle for Windows has been runtime-tested; Linux remains unverified.
 
+
+## Experimental native performance and profiling (HashLink)
+
+Rebuild the pinned native HDLL before enabling extensions. These defines are
+independent and opt-in during development:
+
+- `heaps_webgpu_immediates`: pack small per-draw parameters into native
+  immediate data, with a uniform-buffer fallback if the feature or limit is
+  unavailable. Go and JS retain the UBO path.
+- `heaps_webgpu_upload_range`: avoid a redundant CPU byte-range copy before
+  queue uploads on HL. A queued write is used only if the current encoder has
+  not referenced that buffer; otherwise ordered staging preserves draw order.
+- `heaps_webgpu_submission_tracking`: completion tickets per logical frame;
+  pages and retired handles survive intermediate submissions and readbacks.
+- `heaps_webgpu_transient_geometry`: internal fully initialized transient
+  vertex buffers use disjoint slices of pooled 256 KiB pages. Upload the entire
+  buffer once before drawing and dispose in the same logical frame. These
+  buffers cannot be copied or read back. Other buffers and non-HL targets use
+  the regular allocation path. Temporary RenderContext batch geometry opts in.
+- `heaps_webgpu_timestamps`: real GPU timestamp/elapsed queries with asynchronous
+  query-page resolution and map readback. The engine requests timestamp features
+  only with this define and checks an actual GPU timestamp pair at device
+  initialization. Check `driver.hasFeature(TimestampQueries)`; do not assume
+  `Queries` (which includes sample/occlusion queries). `h3d.impl.Benchmark`
+  accepts either capability. Values are nanoseconds relative to a device-local
+  origin; no CPU timestamp substitution. `queryResultAvailable()` is
+  nonblocking, `queryResult()` may wait if needed. If timestamps inside render
+  passes are unavailable, querying can end a pass and perturb profiling.
+
+Native cached groups are invalidated when referenced textures, storage buffers,
+or evicted upload pages are disposed. Cached texture views and bind groups are
+released after the logical frame completes. This is resource lifetime
+management; it does not claim to measure physical VRAM availability.
+
+Windows RTX 3060 (2027-01-02): the new regression fixtures
+`WebGPUDriverRegressionTest`, `WebGPUReallocTest`,
+`WebGPUUploadOrderingTest`, `WebGPUTimestampTest`,
+`WebGPUResourceLifetimeTest`, `WebGPUTransientGeometryTest` and
+`WebGPUReadbackTest` passed on actual Vulkan, DX12 and WGPU OpenGL.
+JS Base2D/Base3D compile. The final snapshot was also runtime-tested on
+Apple A18 Pro / Metal: 11 regression invocations passed, including index
+shadow, MRT, 13 color formats, bind-group disposal, upload ordering and
+transient geometry (with fallback paths). The native GPU timestamp probe
+reported unavailable on this device, so it was skipped rather than replaced
+with CPU timing. The Go/Metal fallback passed 36 interleaved draw/readback
+checks. Browser and Linux GPU execution remain unverified.
+
+Paired offscreen measurements (1280x720, three frames per completion group)
+showed the temporary geometry workload improving from 2.02 ms on original
+OpenGL to 1.05 ms on WebGPU/Metal; 500 individual texture-switching draws
+were approximately equal (1.01 ms). Single-batch and 3D workloads still
+had higher Metal overhead. These are amortized frame costs, not display
+refresh or individual frame latency; native encoder completion and drawable
+acquisition remain important bottlenecks.
 ## Validation
 
 ```sh
@@ -112,8 +165,7 @@ generated sample directories are ignored.
   ordering and 13 supported color format round trips passed.
 
 The smoke checks require successful GPU submission and several rendered frames;
-they are not visual equivalence or performance benchmarks. Browser compilation
-is verified, but browser GPU execution, Windows and Linux remain unverified.
+they are not visual equivalence or performance benchmarks. Browser compilation is verified, but browser GPU execution and Linux remain unverified. See the more recent Windows results above.
 Unsupported features and formats are not counted as runtime passes.
 
 ## Attribution
@@ -124,3 +176,11 @@ and the API bindings/native bridge from
 [NotMyBugs Team/Bael](https://github.com/NMB-Team/Bael) at `6e47d07`.
 Their MIT notices, and the wgpu-native MIT/Apache notices, are preserved in
 `native/webgpu/licenses/`. The original Heaps license remains at the root.
+
+### HashLink allocation reductions
+
+The native bridge passes the existing HL byte payload to synchronous native calls instead of allocating a `BytesData` wrapper every time. The per-render-pass offset scratch arrays are reused by exact length (native recording consumes them synchronously). Native enum lookup tries canonical values first and falls back to the original normalization for noncanonical aliases. No new HDLL entry point or feature flag is required for these three changes. `WebGPUNativeEnumsTest` checks canonical values, normalized aliases, null and invalid cases.
+
+### Temporary quad submission
+
+`Engine.renderTransientQuads(data, vertices)` is the internal helper used by h2d buffered drawing. With `heaps_webgpu_transient_geometry` on HashLink, it reuses one disposed CPU-side `Buffer` wrapper per engine (unavailable to nested calls while in use) but allocates a fresh disjoint arena slice for every draw. Other targets and extension-disabled builds use the normal temporary buffer fallback. Each draw retains its own GPU slice; a partial submission before upload still uses the existing ordered fallback. Contiguous HL float data is copied directly to not-yet-flushed arena storage, with explicit range checks. Selecting another single buffer of the same format updates only resource references, not the cached vertex mapping. The regression test supports `heaps_webgpu_transient_pool_test` to alternate single and double quads across page boundaries while preserving one explicit delayed-upload fixture.

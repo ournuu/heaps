@@ -21,6 +21,8 @@ enum BufferFlag {
 		Used as index buffer
 	**/
 	IndexBuffer;
+	/** Internal temporary vertex geometry. Upload the entire buffer once and dispose within the same render frame. */
+	Transient;
 }
 
 @:allow(h3d.impl.MemoryManager)

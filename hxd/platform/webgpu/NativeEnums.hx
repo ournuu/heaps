@@ -245,33 +245,36 @@ final class NativeEnums {
 	public static function get(group:String, value:Dynamic):Int {
 		if (value == null)
 			return 0;
-		final key = ~/[^a-z0-9]/g.replace(Std.string(value).toLowerCase(), "");
-		final result = switch (group) {
-			case "TextureFormat": textureFormat.get(key);
-			case "TextureDimension": textureDimension.get(key);
-			case "TextureViewDimension": textureViewDimension.get(key);
-			case "TextureAspect": textureAspect.get(key);
-			case "AddressMode": addressMode.get(key);
-			case "FilterMode": filterMode.get(key);
-			case "MipmapFilterMode": mipmapFilterMode.get(key);
-			case "BufferBindingType": bufferBindingType.get(key);
-			case "TextureSampleType": textureSampleType.get(key);
-			case "SamplerBindingType": samplerBindingType.get(key);
-			case "VertexFormat": vertexFormat.get(key);
-			case "BlendOperation": blendOperation.get(key);
-			case "BlendFactor": blendFactor.get(key);
-			case "PrimitiveTopology": primitiveTopology.get(key);
-			case "FrontFace": frontFace.get(key);
-			case "CullMode": cullMode.get(key);
-			case "CompareFunction": compareFunction.get(key);
-			case "IndexFormat": indexFormat.get(key);
-			case "LoadOp": loadOp.get(key);
-			case "StoreOp": storeOp.get(key);
-			case "StencilOperation": stencilOperation.get(key);
+		final key = Std.string(value);
+		final values = switch (group) {
+			case "TextureFormat": textureFormat;
+			case "TextureDimension": textureDimension;
+			case "TextureViewDimension": textureViewDimension;
+			case "TextureAspect": textureAspect;
+			case "AddressMode": addressMode;
+			case "FilterMode": filterMode;
+			case "MipmapFilterMode": mipmapFilterMode;
+			case "BufferBindingType": bufferBindingType;
+			case "TextureSampleType": textureSampleType;
+			case "SamplerBindingType": samplerBindingType;
+			case "VertexFormat": vertexFormat;
+			case "BlendOperation": blendOperation;
+			case "BlendFactor": blendFactor;
+			case "PrimitiveTopology": primitiveTopology;
+			case "FrontFace": frontFace;
+			case "CullMode": cullMode;
+			case "CompareFunction": compareFunction;
+			case "IndexFormat": indexFormat;
+			case "LoadOp": loadOp;
+			case "StoreOp": storeOp;
+			case "StencilOperation": stencilOperation;
 			default: null;
 		};
-		if (result == null)
-			throw "Invalid WebGPU " + group + ": " + value;
+		if(values == null) throw "Invalid WebGPU " + group + ": " + value;
+		// Fast lookup for canonical values; normalize only on a miss.
+		var result = values.get(key);
+		if(result == null) result = values.get(~/[^a-z0-9]/g.replace(key.toLowerCase(), ""));
+		if(result == null) throw "Invalid WebGPU " + group + ": " + value;
 		return result;
 	}
 

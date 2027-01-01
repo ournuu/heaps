@@ -77,6 +77,8 @@ enum Feature {
 		Textures can allocate only their less detailed mip levels (see Texture.setResidentMip).
 	*/
 	ResidentMips;
+	/** GPU timestamps and elapsed-time queries, independent of sample/occlusion queries. */
+	TimestampQueries;
 }
 
 enum QueryKind {

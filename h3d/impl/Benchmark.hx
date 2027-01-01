@@ -95,7 +95,7 @@ class Benchmark extends h2d.Graphics {
 			tip = null;
 			tipCurrent = null;
 		}
-		enable = engine.driver.hasFeature(Queries);
+		enable = engine.driver.hasFeature(Queries) || engine.driver.hasFeature(TimestampQueries);
 	}
 
 	function set_enable(e) {
