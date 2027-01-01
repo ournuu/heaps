@@ -103,7 +103,7 @@ class ObjectFollower extends Object {
 		} else {
 			pos.set(absPos._41 + offsetX, absPos._42 + offsetY, absPos._43 + offsetZ);
 		}
-		var p = camera.project(pos.x, pos.y, pos.z, width * outputScale, height * outputScale, tmpPos);
+		var p = camera.project(pos.x, pos.y, pos.z, width * outputScale, height * outputScale, #if heaps_haxe_optional_skip true, #end tmpPos);
 		zValue = p.z;
 
 		if( horizontalAlign != Left || verticalAlign != Top ) {
@@ -139,7 +139,7 @@ class ObjectFollower extends Object {
 			pos.x += move.x * depthBias;
 			pos.y += move.y * depthBias;
 			pos.z += move.z * depthBias;
-			var p2 = camera.project(pos.x, pos.y, pos.z, width, height, tmpPos);
+			var p2 = camera.project(pos.x, pos.y, pos.z, width, height, #if heaps_haxe_optional_skip true, #end tmpPos);
 			zValue = p2.z;
 		}
 	}

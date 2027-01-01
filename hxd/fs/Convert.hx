@@ -171,7 +171,7 @@ class Convert {
 	}
 }
 
-#if (sys || nodejs)
+#if ((sys || nodejs) && (macro || !heaps_prebaked_assets))
 
 private typedef MatCollideInfo = { ignoreCollide : Bool, ref : Null<String>, name : Null<String> };
 

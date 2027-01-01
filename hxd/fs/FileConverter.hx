@@ -92,11 +92,15 @@ class FileConverter {
 		tmpDir = ".tmp/";
 		// this is the default converts config, it can be override in per-directory props.json
 		var defaultCfg : Dynamic = {
+			#if (heaps_prebaked_assets && !macro)
+			"fs.convert" : {}
+			#else
 			"fs.convert" : {
 				"fbx" : { "convert" : "hmd", "priority" : -1 },
 				"fnt" : { "convert" : "bfnt", "priority" : -1 },
 				"svg" : { "convert" : "png", "priority" : -1 }
 			}
+			#end
 		};
 		for ( conf in extraConfigs ) {
 			defaultCfg = mergeRec(defaultCfg, conf);

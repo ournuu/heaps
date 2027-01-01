@@ -13,7 +13,9 @@ class Runtime {
 	/** Pump native window events during a synchronous loading screen. */
 	public static function pollEvents() {
 		#if macro
-		#elseif usesys
+		#elseif (go && heaps_go_webgpu)
+        hxd.platform.webgpu.GoRuntime.pollEvents();
+        #elseif usesys
 		haxe.System.emitEvents(@:privateAccess hxd.Window.inst.event);
 		#elseif hldx
 		dx.Loop.processEvents(@:privateAccess hxd.Window.inst.onEvent);

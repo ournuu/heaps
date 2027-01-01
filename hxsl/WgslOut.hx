@@ -236,6 +236,22 @@ class WgslOut {
 			case TVarDecl(v,init):
 				privateVars.set(v.id,v);
 				init == null ? "" : '${name(v)} = ${value(init)};';
+            case TBinop(OpAssignOp(OpMult),a,b) if(a.t.match(TVec(3,VFloat)) && b.t == TMat3x4):
+                // HXSL vec3 * Mat3x4 is affine multiplication with implicit w=1.
+                // Lower compound assignment as well. Address an indexed/field
+                // lvalue once and preserve all old components before writing.
+                var p = "_lhs" + nextHelper++;
+                switch(a.e) {
+                    case TSwiz(x,regs) if(regs.length > 1):
+                        var n = "_rhs" + nextHelper++;
+                        var s = 'let $p = &${lvalue(x)};\nlet $n = vec4f((*$p).${swizzle(regs)},1.0) * ${value(b)};\n';
+                        for(i in 0...regs.length)
+                            s += '(*$p).${"xyzw".charAt(regs[i].getIndex())} = $n.${"xyzw".charAt(i)};\n';
+                        "{\n" + s + "}";
+                    default:
+                        '{\nlet $p = &${lvalue(a)};\n(*$p) = vec4f((*$p),1.0) * ${value(b)};\n}';
+                }
+
 			case TBinop(op = OpAssign|OpAssignOp(_),{e:TSwiz(x,regs)},b) if(regs.length > 1):
 				// evaluate the rhs exactly once before changing any component
 				var n = "_rhs" + nextHelper++;

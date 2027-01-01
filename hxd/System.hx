@@ -62,8 +62,16 @@ class System {
 		loopFunc = f;
 	}
 
-	public static function start( callb : Void -> Void ) : Void {
-	}
+	#if (go && heaps_go_webgpu && !macro)
+    public static dynamic function createWindow():hxd.platform.webgpu.GoWindow {
+        return new hxd.platform.webgpu.GoWindow("Heaps",1024,768,#if heaps_go_headless true #else false #end);
+    }
+    #end
+    public static function start( callb : Void -> Void ) : Void {
+        #if (go && heaps_go_webgpu && !macro)
+        hxd.platform.webgpu.GoRuntime.start(callb);
+        #end
+    }
 
 	/**
 		Sets currently shown cursor.
@@ -89,11 +97,15 @@ class System {
 	}
 
 	public static function getValue( s : SystemValue ) : Bool {
-		return false;
+		return #if (go && heaps_go_webgpu) s == IsWindowed #else false #end;
 	}
 
 	public static function exit() : Void {
-	}
+        #if (go && heaps_go_webgpu && !macro)
+        hxd.platform.webgpu.GoRuntime.stop();
+        Sys.exit(0);
+        #end
+    }
 
 	public static function openURL( url : String ) : Void {}
 

@@ -4,29 +4,10 @@ import hxd.fmt.fbx.BaseLibrary;
 import hxd.fmt.hmd.Data;
 import hxd.BufferFormat;
 
-typedef CollideParams = {
-	?useDefault : Bool,
-	?unit : Float,
-	?scale : Float,
-	?maxConvexHulls : Int,
-	?mesh : String,
-	?shapes : Array<ShapeColliderParams>
-}
-
-typedef ShapeColliderParams = {
-	type : ShapeColliderType,
-	position : { x : Float, y : Float, z : Float },
-	?halfExtent : { x : Float, y : Float, z : Float },
-	?rotation : { x : Float, y : Float, z : Float },
-	?radius : Float,
-}
-
-enum abstract ShapeColliderType(String) to String {
-	var Sphere;
-	var Box;
-	var Capsule;
-	var Cylinder;
-}
+// Backward-compatible aliases for tools importing collision config from HMDOut.
+typedef CollideParams = hxd.fmt.hmd.CollideParams;
+typedef ShapeColliderParams = hxd.fmt.hmd.CollideParams.ShapeColliderParams;
+typedef ShapeColliderType = hxd.fmt.hmd.CollideParams.ShapeColliderType;
 
 typedef GeneratedLod = {
 	decimation : Float,

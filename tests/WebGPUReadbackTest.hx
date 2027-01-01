@@ -62,7 +62,11 @@ class WebGPUReadbackTest extends hxd.App {
     }
 
     static function main() {
+        #if go
+        hxd.System.createWindow = () -> new hxd.platform.webgpu.GoWindow("WebGPU tests",128,128,true);
+        #else
         hxd.System.createWindow = () -> new hxd.Window("WebGPU tests",128,128,{hidden:true});
+        #end
         hxd.platform.Graphics.configure(_ -> new h3d.impl.WebGPUDriver(true), hxd.platform.Graphics.defaultProfile());
         new WebGPUReadbackTest();
     }

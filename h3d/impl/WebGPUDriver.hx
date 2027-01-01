@@ -1,7 +1,7 @@
 // Adapted from Nipa under MIT; see native/webgpu/licenses/Nipa-MIT.
 package h3d.impl;
 
-#if (!macro && (js || (hl && hlsdl)))
+#if (!macro && (js || (hl && hlsdl) || (go && heaps_go_webgpu)))
 #if js
 import hxd.platform.webgpu.BrowserDevice;
 #else
@@ -97,12 +97,15 @@ class WebGPUDriver extends Driver {
 	var targetHeight:Int;
 	var defaultDepth:h3d.mat.Texture;
 	var screen:GPUTexture;
+    #if !js
+    var screenView:GPUTextureView;
+    #end
 	var screenWidth:Int;
 	var screenHeight:Int;
 	var disposed = true;
 	var lost = false;
 	var clearPending = false;
-	#if hl
+	#if !js
 	var inFlight:Array<{retired:Array<{function destroy():Void;}>, pages:Array<UniformPage>}> = [];
 	#end
 	var streams:Array<VertexStream> = [];
@@ -131,7 +134,7 @@ class WebGPUDriver extends Driver {
 	var slopeBias = 0.0;
 
 	var headless:Bool;
-    #if hl
+    #if !js
     public var vsync(default,null) = true;
     var requestedVsync = true;
     var vsyncDirty = false;
@@ -146,6 +149,14 @@ class WebGPUDriver extends Driver {
     function configureSurface() {
         vsync = surface.configure(screenWidth,screenHeight,requestedVsync);
         vsyncDirty = false;
+    }
+    #end
+
+    #if go
+    static function shaderBytes(data:hxd.impl.TypedArray.Float32Array,size:Int):haxe.io.Bytes {
+        var bytes=haxe.io.Bytes.alloc(size);
+        for(i in 0...(size>>2)) bytes.setFloat(i<<2,data[i]);
+        return bytes;
     }
     #end
 
@@ -168,7 +179,7 @@ class WebGPUDriver extends Driver {
 			onCreate(false);
 		}, err -> js.Browser.console.error("WebGPU initialization failed: " + err));
 		#else
-		surface = BrowserDevice.open(headless ? null : @:privateAccess hxd.Window.getInstance().window,forceSoftware);
+		surface = BrowserDevice.open(headless ? null :  #if go cast(hxd.Window.getInstance(), hxd.platform.webgpu.GoWindow) #else @:privateAccess hxd.Window.getInstance().window #end,forceSoftware);
 		device = surface;
 		disposed = false;
 		haxe.Timer.delay(onCreate.bind(false),1);
@@ -178,7 +189,7 @@ class WebGPUDriver extends Driver {
 	override function isDisposed() return disposed || lost;
 
 	override function getDriverName(details:Bool) {
-        #if hl
+        #if !js
         return details && surface != null ? "WebGPU (" + surface.backend + ")" : "WebGPU";
         #else
         return "WebGPU";
@@ -320,15 +331,16 @@ class WebGPUDriver extends Driver {
 
 	override function present() {
 		submit();
-		#if hl
+		#if !js
 		if(screen != null) {
 			surface.present();
+            if(screenView != null) { screenView.destroy(); screenView = null; }
 			if(!headless) screen.destroy();
 			screen = null;
 		}
 		#end
 	}
-	#if hl
+	#if !js
 	function pollCompleted(wait = false) {
 		if(device != null && device.poll(wait)) {
 			for(batch in inFlight) {
@@ -357,9 +369,14 @@ class WebGPUDriver extends Driver {
 	override function dispose() {
 		if(disposed) return;
 		submit();
-		#if hl pollCompleted(true); #end
+		#if !js pollCompleted(true); #end
 		disposed = true;
-		for(p in freePages) p.buffer.destroy();
+        #if !js
+        if(screenView != null) { screenView.destroy(); screenView=null; }
+        if(screen != null && !headless) screen.destroy();
+        screen=null;
+        #end
+        for(p in freePages) p.buffer.destroy();
 		freePages = [];
 		if(defaultDepth != null && defaultDepth.t != null) {disposeTexture(defaultDepth);defaultDepth.t=null;}
 		if(mipIndices != null) mipIndices.destroy();
@@ -423,7 +440,13 @@ class WebGPUDriver extends Driver {
 	override function setRenderTarget(tex:Null<h3d.mat.Texture>,layer = 0,mipLevel = 0,depthBinding:h3d.Engine.DepthBinding = ReadWrite) {
 		if(tex == null) {
 			if(screen == null) { finishPass(); passDesc = null; return; }
-			targets([{view:screen.createView(),loadOp:Load,storeOp:Store}], [surface.format], getDefaultDepthBuffer(),0,screenWidth,screenHeight,false);
+			#if js
+            var screenTargetView = screen.createView();
+            #else
+            if(screenView == null) screenView = screen.createView();
+            var screenTargetView = screenView;
+            #end
+            targets([{view:screenTargetView,loadOp:Load,storeOp:Store}], [surface.format], getDefaultDepthBuffer(),0,screenWidth,screenHeight,false);
 			return;
 		}
 
@@ -663,7 +686,7 @@ class WebGPUDriver extends Driver {
 		var arr:js.lib.Float32Array = buf.getNative();
 		writeBuffer(b,startVertex*b.format.strideBytes,haxe.io.Bytes.ofData(arr.buffer),arr.byteOffset+bufPos*4,vertexCount*b.format.strideBytes);
 		#else
-		var bytes = @:privateAccess new haxe.io.Bytes(hl.Bytes.getArray(buf.getNative()),buf.length*4);
+		var bytes = hxd.platform.Memory.floatsToBytes(buf);
 		writeBuffer(b,startVertex*b.format.strideBytes,bytes,bufPos*4,vertexCount*b.format.strideBytes);
 		#end
 	}
@@ -767,7 +790,7 @@ class WebGPUDriver extends Driver {
 			pages.push(page); pos = 0;
 		}
 
-		device.queue.writeBuffer(page.buffer,pos,#if js new js.lib.Float32Array(data.buffer,data.byteOffset,size>>2) #else @:privateAccess new haxe.io.Bytes(hl.Bytes.getArray(data.toData()),size) #end);
+		device.queue.writeBuffer(page.buffer,pos,#if js new js.lib.Float32Array(data.buffer,data.byteOffset,size>>2) #elseif hl @:privateAccess new haxe.io.Bytes(hl.Bytes.getArray(data.toData()),size) #else shaderBytes(data,size) #end);
 		page.used = pos+size;
 
 		return {page:page,offset:pos};
@@ -1075,7 +1098,7 @@ class WebGPUDriver extends Driver {
     }
 
 	override function readBufferBytes(b:h3d.Buffer,startVertex:Int,vertexCount:Int,buf:haxe.io.Bytes,bufPos:Int) {
-		#if hl
+		#if !js
 		var r=bufferReadback(b,startVertex,vertexCount);
 		var bytes=haxe.io.Bytes.alloc(r.staging.size);
 		if(!device.readBuffer(r.staging,bytes)){r.staging.destroy();throw "WebGPU buffer readback failed";}
@@ -1130,7 +1153,7 @@ class WebGPUDriver extends Driver {
 	}
 	#end
 
-	#if hl
+	#if !js
 	function readTexture(tex:GPUTexture,w:Int,h:Int,format:hxd.PixelFormat,mip=0,layer=0,x=0,y=0):hxd.Pixels {
 		var stride = hxd.Pixels.calcStride(w,format);
 		var row = (stride+255)&~255;

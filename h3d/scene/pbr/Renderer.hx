@@ -372,7 +372,7 @@ class Renderer extends h3d.scene.Renderer {
 		draw(pbrLightPass.name);
 
 		if ( displayMode == Performance ) {
-			var perf = allocTarget("performance", #if MRT_low RGB10A2 #else RGBA16F #end);
+			var perf = allocTarget("performance", #if heaps_haxe_optional_skip true, 1., #end #if MRT_low RGB10A2 #else RGBA16F #end);
 			h3d.pass.Copy.run(textures.hdr, perf);
 			performance.shader.hdrMap = perf;
 		}

@@ -157,7 +157,7 @@ class Renderer extends hxd.impl.AnyProps {
 
 	function setTarget( tex, depthBinding : h3d.Engine.DepthBinding = ReadWrite ) {
 		if( hasSetTarget ) ctx.engine.popTarget();
-		ctx.engine.pushTarget(tex, depthBinding);
+		ctx.engine.pushTarget(tex, #if heaps_haxe_optional_skip 0, 0, #end depthBinding);
 		hasSetTarget = true;
 	}
 

@@ -1,0 +1,307 @@
+[
+  {
+    "library": "hide",
+    "path": "hrt/prefab/fx/BaseFX.hx",
+    "sha256": "1d1308c417a342598054d19e90b2479887d2ec20e6d5dce7a0eb8bdb3a049ead",
+    "edits": [
+      {
+        "old": "\t\t\tReflect.setField(rfx, param.field.name, getFloat(param.value, time));",
+        "new": "\t\t\tReflect.setField(rfx, param.field.name, getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end param.value, time));",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\tReflect.setField(rfx.props, param.name, getFloat(param.value, time));",
+        "new": "\t\t\t\t\tReflect.setField(rfx.props, param.name, getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end param.value, time));",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\tgetVector(param.value, time, vector4);",
+        "new": "\t\t\t\t\tgetVector(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end param.value, time, vector4);",
+        "count": 2,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\tvar val = getFloat(param.value, time);",
+        "new": "\t\t\t\t\tvar val = getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end param.value, time);",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\tvar val = hxd.Math.round(getFloat(param.value, time));",
+        "new": "\t\t\t\t\tvar val = hxd.Math.round(getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end param.value, time));",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\tvar val = getFloat(param.value, time) >= 0.5;",
+        "new": "\t\t\t\t\tvar val = getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end param.value, time) >= 0.5;",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\tgetVector(param.value, time, vector);",
+        "new": "\t\t\t\t\tgetVector(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end param.value, time, vector);",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\tgetVector(param.value, time, tmpVector4);",
+        "new": "\t\t\t\t\tgetVector(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end param.value, time, tmpVector4);",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\tshader.setParamIndexFloatValue(param.idx, getFloat(param.value, time));",
+        "new": "\t\t\t\tshader.setParamIndexFloatValue(param.idx, getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end param.value, time));",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\tshader.setParamIndexValue(param.idx, hxd.Math.round(getFloat(param.value, time)));",
+        "new": "\t\t\t\tshader.setParamIndexValue(param.idx, hxd.Math.round(getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end param.value, time)));",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\tshader.setParamIndexValue(param.idx, getFloat(param.value, time) >= 0.5);",
+        "new": "\t\t\t\tshader.setParamIndexValue(param.idx, getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end param.value, time) >= 0.5);",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\tgetVector(param.value, time, vector);",
+        "new": "\t\t\t\tgetVector(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end param.value, time, vector);",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\tgetVector(param.value, time, vector4);",
+        "new": "\t\t\t\tgetVector(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end param.value, time, vector4);",
+        "count": 1,
+        "issue": "optional-skip"
+      }
+    ]
+  },
+  {
+    "library": "hide",
+    "path": "hrt/prefab/fx/Emitter.hx",
+    "sha256": "b3a07adb5ae99935e3b2d3fc3273809a0cfa9334d0016aa927fe88f77159b0a8",
+    "edits": [
+      {
+        "old": "\t\t\t\t\temitTarget += evaluator.getFloat(emitRate, curTime) * hxd.Math.clamp(emitScale) * dt;",
+        "new": "\t\t\t\t\temitTarget += evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end emitRate, curTime) * hxd.Math.clamp(emitScale) * dt;",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\t\tvar shapeAngle = hxd.Math.degToRad(evaluator.getFloat(emitAngle, curTime)) / 2.0;",
+        "new": "\t\t\t\t\t\tvar shapeAngle = hxd.Math.degToRad(evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end emitAngle, curTime)) / 2.0;",
+        "count": 2,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\tvar min = evaluator.getFloat(emitRateMin, curTime);",
+        "new": "\t\t\t\t\tvar min = evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end emitRateMin, curTime);",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\tvar max = evaluator.getFloat(emitRateMax, curTime);",
+        "new": "\t\t\t\t\tvar max = evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end emitRateMax, curTime);",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\temitTarget += evaluator.getFloat(emitRate, hxd.Math.min(curTime, emitDuration)) * hxd.Math.clamp(emitScale) * dt;",
+        "new": "\t\t\t\t\temitTarget += evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end emitRate, hxd.Math.min(curTime, emitDuration)) * hxd.Math.clamp(emitScale) * dt;",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\t\t\tvar delta = hxd.Math.ceil(hxd.Math.min(maxCount - numInstances, Std.int(evaluator.getFloat(burstParticleCount, curTime))));",
+        "new": "\t\t\t\t\t\t\tvar delta = hxd.Math.ceil(hxd.Math.min(maxCount - numInstances, Std.int(evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end burstParticleCount, curTime))));",
+        "count": 2,
+        "issue": "optional-skip"
+      }
+    ]
+  },
+  {
+    "library": "hide",
+    "path": "hrt/prefab/fx/Emitter2D.hx",
+    "sha256": "99743bb789e060c0eec2ca97fe9a09ad665f78dd1e1bf6811ec9479ae989954a",
+    "edits": [
+      {
+        "old": "\t\t\t\t\tvar radius = evaluator.getFloat(emitter.emitRadius, emitter.curTime);",
+        "new": "\t\t\t\t\tvar radius = evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end emitter.emitRadius, emitter.curTime);",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\tvar startAngle = evaluator.getFloat(emitter.emitAngle1, emitter.curTime) * hxd.Math.PI / 180;",
+        "new": "\t\t\t\t\tvar startAngle = evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end emitter.emitAngle1, emitter.curTime) * hxd.Math.PI / 180;",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\tvar endAngle = evaluator.getFloat(emitter.emitAngle2, emitter.curTime) * hxd.Math.PI / 180;",
+        "new": "\t\t\t\t\tvar endAngle = evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end emitter.emitAngle2, emitter.curTime) * hxd.Math.PI / 180;",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\tvar width = evaluator.getFloat(emitter.emitWidth, emitter.curTime);",
+        "new": "\t\t\t\t\tvar width = evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end emitter.emitWidth, emitter.curTime);",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\tvar height = evaluator.getFloat(emitter.emitHeight, emitter.curTime);",
+        "new": "\t\t\t\t\tvar height = evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end emitter.emitHeight, emitter.curTime);",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\tvar emitTarget = evaluator.getFloat(emitRate, curTime) * hxd.Math.clamp(emitScale) * dt;",
+        "new": "\t\t\t\tvar emitTarget = evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end emitRate, curTime) * hxd.Math.clamp(emitScale) * dt;",
+        "count": 2,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\t\tvar emitTarget = hxd.Math.ceil(hxd.Math.min(maxCount - particles.length, Std.int(evaluator.getFloat(burstParticleCount, curTime))));",
+        "new": "\t\t\t\t\t\tvar emitTarget = hxd.Math.ceil(hxd.Math.min(maxCount - particles.length, Std.int(evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end burstParticleCount, curTime))));",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\tvar emitTarget = hxd.Math.ceil(hxd.Math.min(maxCount - particles.length, Std.int(evaluator.getFloat(burstParticleCount, curTime))));",
+        "new": "\t\t\t\t\tvar emitTarget = hxd.Math.ceil(hxd.Math.min(maxCount - particles.length, Std.int(evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end burstParticleCount, curTime))));",
+        "count": 1,
+        "issue": "optional-skip"
+      }
+    ]
+  },
+  {
+    "library": "hide",
+    "path": "hrt/prefab/l3d/Polygon.hx",
+    "sha256": "910af380e27c953af7f31e8de5ea125e3712e133f92bf8916ee038fac03c6b1f",
+    "edits": [
+      {
+        "old": "\t\t\t\tvar bp = new h3d.prim.Cube(true);",
+        "new": "\t\t\t\tvar bp = new h3d.prim.Cube(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 1., 1., 1., #end true);",
+        "count": 1,
+        "issue": "optional-skip"
+      }
+    ]
+  },
+  {
+    "library": "hide",
+    "path": "hrt/prefab/fx/FX.hx",
+    "sha256": "e76651a73662e0d471760046a7c385600a544102cf8e4a46e0f307980a2aa4a1",
+    "edits": [
+      {
+        "old": "\t\t\trotation: makeVector(\"rotation\", 0.0, 360.0),",
+        "new": "\t\t\trotation: makeVector(\"rotation\", 0.0, #if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) true, #end 360.0),",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\t\tvar scale = evaluator.getVector(anim.scale, newTime, tempVec);",
+        "new": "\t\t\t\t\t\tvar scale = evaluator.getVector(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end anim.scale, newTime, tempVec);",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\t\tvar rotation = evaluator.getVector(anim.rotation, newTime, tempVec);",
+        "new": "\t\t\t\t\t\tvar rotation = evaluator.getVector(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end anim.rotation, newTime, tempVec);",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\t\tvar pos = evaluator.getVector(anim.position, newTime, tempVec);",
+        "new": "\t\t\t\t\t\tvar pos = evaluator.getVector(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end anim.position, newTime, tempVec);",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\t\t\tvar localRotation = evaluator.getVector(anim.localRotation, newTime, tempVec);",
+        "new": "\t\t\t\t\t\t\tvar localRotation = evaluator.getVector(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end anim.localRotation, newTime, tempVec);",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\t\t\tvar localPosition = evaluator.getVector(anim.localPosition, newTime, tempVec);",
+        "new": "\t\t\t\t\t\t\tvar localPosition = evaluator.getVector(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end anim.localPosition, newTime, tempVec);",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\tanim.obj.visible = visible && evaluator.getFloat(anim.visibility, newTime) > 0.5;",
+        "new": "\t\t\t\t\tanim.obj.visible = visible && evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end anim.visibility, newTime) > 0.5;",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\t\t\t\tmat.color.a = evaluator.getFloat(anim.color, newTime);",
+        "new": "\t\t\t\t\t\t\t\tmat.color.a = evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end anim.color, newTime);",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\t\t\t\tmat.color.load(evaluator.getVector(anim.color, newTime, tempVec));",
+        "new": "\t\t\t\t\t\t\t\tmat.color.load(evaluator.getVector(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end anim.color, newTime, tempVec));",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\t\t\t\t\tvar v = evaluator.getVector(color, newTime, tempVec);",
+        "new": "\t\t\t\t\t\t\t\t\tvar v = evaluator.getVector(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end color, newTime, tempVec);",
+        "count": 3,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\t\t\t\tif( power != null ) l.power = evaluator.getFloat(power, newTime);",
+        "new": "\t\t\t\t\t\t\t\tif( power != null ) l.power = evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end power, newTime);",
+        "count": 3,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\t\t\t\tif( size != null ) l.size = evaluator.getFloat(size, newTime);",
+        "new": "\t\t\t\t\t\t\t\tif( size != null ) l.size = evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end size, newTime);",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\t\t\t\tif( range != null ) l.range = evaluator.getFloat(range, newTime);",
+        "new": "\t\t\t\t\t\t\t\tif( range != null ) l.range = evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end range, newTime);",
+        "count": 2,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\t\t\t\tif( angle != null ) l.angle = evaluator.getFloat(angle, newTime);",
+        "new": "\t\t\t\t\t\t\t\tif( angle != null ) l.angle = evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end angle, newTime);",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\t\t\t\t\t\tif( fallOff != null ) l.fallOff = evaluator.getFloat(fallOff, newTime);",
+        "new": "\t\t\t\t\t\t\t\tif( fallOff != null ) l.fallOff = evaluator.getFloat(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) 0, #end fallOff, newTime);",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\tstop(onEnd);",
+        "new": "\t\t\tstop(#if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) false, #end onEnd);",
+        "count": 1,
+        "issue": "optional-skip"
+      },
+      {
+        "old": "\t\t\tlocalRotation: makeVector(\"localRotation\", 0.0, 360.0),",
+        "new": "\t\t\tlocalRotation: makeVector(\"localRotation\", 0.0, #if (heaps_hx2go_workarounds || heaps_haxe_optional_skip) true, #end 360.0),",
+        "count": 1,
+        "issue": "optional-skip"
+      }
+    ]
+  }
+]

@@ -61,7 +61,7 @@ class SharedShader {
 			initVarId(v);
 		data = compactMem(data);
 		initialize();
-		#if !macro
+		#if (!macro && !heaps_no_shader_reload)
 		initLiveReload();
 		#end
 	}
@@ -273,7 +273,7 @@ class SharedShader {
 		}
 	}
 
-	#if !macro
+	#if (!macro && !heaps_no_shader_reload)
 
 	function initLiveReload() {
 		if( module == null )

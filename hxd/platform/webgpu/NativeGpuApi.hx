@@ -1,10 +1,12 @@
 // Adapted from Bael under MIT; see native/webgpu/licenses/Bael-MIT.
 package hxd.platform.webgpu;
 
-#if hl
+#if (hl || (go && heaps_go_webgpu))
 import hxd.platform.webgpu.WebGpuApi;
 import haxe.io.Bytes;
+#if hl
 import hl.NativeArray;
+typedef NativeWindow = sdl.Window;
 
 typedef NativeHandle = hl.Abstract<"heaps_webgpu_handle">;
 
@@ -143,6 +145,12 @@ private class Native {
 	@:hlNative("heaps_webgpu", "end_compute") public static function end_compute(h:NativeHandle):Void {}
 }
 
+#else
+import hxd.platform.webgpu.GoBridge as Native;
+typedef NativeHandle = go.Pointer<hxd.platform.webgpu.GoBridge.GoHandle>;
+typedef NativeWindow = hxd.platform.webgpu.GoWindow;
+#end
+
 @:allow(hxd.platform.webgpu)
 class Handle {
 	public final raw:NativeHandle;
@@ -163,7 +171,7 @@ class Buffer extends Handle {
 	}
 
 	public function writeMapped(data:Bytes)
-		Native.mapped_write(raw, data.getData(), data.length);
+		Native.mapped_write(raw, data.getData() #if hl, data.length #end);
 }
 
 class Texture extends Handle {
@@ -175,28 +183,40 @@ class Texture extends Handle {
 	}
 }
 
-private function ints(a:Array<Int>):NativeArray<Int> {
+private function ints(a:Array<Int>):#if hl NativeArray<Int> #else go.Slice<Int> #end {
+    #if hl
 	var out = new NativeArray<Int>(a.length);
 	for (i in 0...a.length)
 		out[i] = a[i];
 
 	return out;
+    #else
+    return a;
+    #end
 }
 
-private function handles(a:Array<NativeHandle>):NativeArray<NativeHandle> {
+private function handles(a:Array<NativeHandle>):#if hl NativeArray<NativeHandle> #else go.Slice<NativeHandle> #end {
+    #if hl
 	var out = new NativeArray<NativeHandle>(a.length);
 	for (i in 0...a.length)
 		out[i] = a[i];
 
 	return out;
+    #else
+    return a;
+    #end
 }
 
-private function floats(a:Array<Single>):NativeArray<Single> {
+private function floats(a:Array<Single>):#if hl NativeArray<Single> #else go.Slice<Single> #end {
+    #if hl
 	var out = new NativeArray<Single>(a.length);
 	for (i in 0...a.length)
 		out[i] = a[i];
 
 	return out;
+    #else
+    return a;
+    #end
 }
 
 class Device extends Handle {
@@ -208,7 +228,7 @@ class Device extends Handle {
 	public final format:GPUTextureFormat;
 	public var headless(default, null):Bool;
 
-	var window:sdl.Window;
+	var window:NativeWindow;
 	var headlessTexture:Texture;
 
 	public function new(raw) {
@@ -221,8 +241,8 @@ class Device extends Handle {
 		format = cast NativeEnums.textureFormatName(Native.format(raw));
 	}
 
-	public static function open(?window:sdl.Window, software = false):Device {
-		var d = new Device(Native.open(window == null ? null : @:privateAccess window.win, software));
+	public static function open(?window:NativeWindow, software = false):Device {
+		var d = new Device(Native.open(window == null ? null : #if hl @:privateAccess window.win #else window.handle #end, software));
 		d.window = window;
 		d.headless = window == null;
 
@@ -264,13 +284,13 @@ class Device extends Handle {
 		return Native.poll(raw, wait);
 
 	public function readBuffer(buffer:Buffer, bytes:Bytes):Bool
-		return Native.read_buffer(raw, buffer.raw, bytes.getData(), bytes.length);
+		return Native.read_buffer(raw, buffer.raw, bytes.getData() #if hl, bytes.length #end);
 
 	public function createBuffer(d:GPUBufferDescriptor):Buffer
 		return new Buffer(Native.buffer(raw, d.size, d.usage.toInt(), d.mappedAtCreation == true), d.size);
 
 	public function createTexture(d:GPUTextureDescriptor):Texture {
-		var size:Dynamic = d.size;
+		var size:#if hl Dynamic #else GPUExtent3D #end = cast d.size;
 
 		return new Texture(Native.texture(raw, NativeEnums.get("TextureFormat", d.format), NativeEnums.get("TextureDimension", d.dimension ?? D2), d.usage.toInt(), size.width, size.height ?? 1, size.depthOrArrayLayers ?? 1, d.mipLevelCount ?? 1));
 	}
@@ -278,7 +298,7 @@ class Device extends Handle {
 	public function createShaderModule(d:GPUShaderModuleDescriptor):Handle {
 		var bytes = Bytes.ofString(d.code);
 
-		return new Handle(Native.shader(raw, bytes.getData(), bytes.length));
+		return new Handle(Native.shader(raw, bytes.getData() #if hl, bytes.length #end));
 	}
 
 	public function createSampler(?d:GPUSamplerDescriptor):Handle {
@@ -413,14 +433,14 @@ class Queue {
 		this.device = device;
 
 	public function writeBuffer(b:Buffer, offset:Int, bytes:Bytes)
-		Native.write_buffer(device.raw, b.raw, offset, bytes.getData(), bytes.length);
+		Native.write_buffer(device.raw, b.raw, offset, bytes.getData() #if hl, bytes.length #end);
 
 	public function writeTexture(d:GPUImageCopyTexture, bytes:Bytes, layout:GPUImageDataLayout, extent:GPUExtent3D) {
-		var dest:Dynamic = d.origin;
-		var size:Dynamic = extent;
+		var dest:#if hl Dynamic #else GPUOrigin3D #end = d.origin;
+		var size:#if hl Dynamic #else GPUExtent3D #end = extent;
 		var offset = layout.offset ?? 0;
 		var data = bytes.sub(offset, bytes.length - offset);
-		Native.write_texture(device.raw, d.texture.raw, data.getData(), data.length, d.mipLevel ?? 0, dest == null ? 0 : dest.x ?? 0, dest == null ? 0 : dest.y ?? 0, dest == null ? 0 : dest.z ?? 0, layout.bytesPerRow,
+		Native.write_texture(device.raw, d.texture.raw, data.getData() #if hl, data.length #end, d.mipLevel ?? 0, dest == null ? 0 : dest.x ?? 0, dest == null ? 0 : dest.y ?? 0, dest == null ? 0 : dest.z ?? 0, layout.bytesPerRow,
 			layout.rowsPerImage ?? size.height, size.width, size.height ?? 1, size.depthOrArrayLayers ?? 1);
 	}
 

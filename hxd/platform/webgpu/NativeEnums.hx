@@ -1,7 +1,7 @@
 // Adapted from Bael under MIT; see native/webgpu/licenses/Bael-MIT.
 package hxd.platform.webgpu;
 
-#if hl
+#if (hl || (go && heaps_go_webgpu))
 /** Numeric WebGPU ABI values from wgpu-native v29.0.1.1. */
 final class NativeEnums {
 	static final textureFormat = [

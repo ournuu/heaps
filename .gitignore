@@ -13,3 +13,6 @@ bin
 /tools/meshtools/out
 *.exe
 /shaders
+/.platform-test/
+/tools/go/__pycache__/
+.DS_Store

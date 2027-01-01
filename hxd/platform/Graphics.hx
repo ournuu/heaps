@@ -54,8 +54,8 @@ class Graphics {
         #error "This branch uses WebGPU exclusively; native rendering requires HashLink + SDL3 (-lib hlsdl)."
         #elseif js
         return js.Browser.supported ? new h3d.impl.WebGPUDriver() : new h3d.impl.NullDriver();
-        #elseif (hl && hlsdl)
-        return new h3d.impl.WebGPUDriver();
+        #elseif ((hl && hlsdl) || (go && heaps_go_webgpu))
+        return new h3d.impl.WebGPUDriver(#if heaps_go_headless true #else false #end);
         #else
         return new h3d.impl.NullDriver();
         #end

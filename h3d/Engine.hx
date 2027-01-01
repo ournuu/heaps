@@ -362,7 +362,7 @@ class Engine {
 	}
 
 	public function pushTargets( textures : Array<h3d.mat.Texture>, depthBinding = ReadWrite ) {
-		pushTarget(nullTexture, depthBinding);
+		pushTarget(nullTexture, #if heaps_haxe_optional_skip 0, 0, #end depthBinding);
 		targetStack.textures = textures;
 		needFlushTarget = true;
 	}

@@ -148,7 +148,7 @@ extern class GPU {
 		return untyped navigator.gpu;
 	}
 }
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPU = Dynamic;
 #end
 
@@ -186,7 +186,7 @@ extern class GPUSupportedLimits {
 	var maxComputeWorkgroupSizeZ(default, null):Float;
 	var maxComputeWorkgroupsPerDimension(default, null):Float;
 }
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUSupportedLimits = Dynamic;
 #end
 
@@ -221,7 +221,7 @@ extern class GPUAdapterInfo {
 	 */
 	var description(default, null):String;
 }
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUAdapterInfo = Dynamic;
 #end
 
@@ -296,12 +296,12 @@ extern class GPUAdapter {
 	 */
 	public function requestAdapterInfo(?unmaskHints:Array<String>):Promise<GPUAdapterInfo>;
 }
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUAdapter = Dynamic;
 #end
 #if js
 extern class GPUCommandBuffer {}
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUCommandBuffer = NativeGpuApi.Handle;
 #end
 
@@ -363,7 +363,7 @@ extern class GPU_Buffer {
 	 */
 	function destroy():Void;
 }
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPU_Buffer = NativeGpuApi.Buffer;
 #end
 
@@ -436,7 +436,7 @@ typedef GPUTextureViewDescriptor = {
 
 #if js
 extern class GPUTextureView {}
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUTextureView = NativeGpuApi.Handle;
 #end
 
@@ -459,7 +459,7 @@ extern class GPUTexture {
 	var format(default, null):GPUTextureFormat;
 	var usage(default, null):GPUTextureUsageFlags;
 }
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUTexture = NativeGpuApi.Texture;
 #end
 
@@ -565,7 +565,7 @@ extern class GPUQueue {
 	 */
 	function copyExternalImageToTexture(source:GPUImageCopyExternalImage, destination:GPUImageCopyTextureTagged, copySize:GPUExtent3D):Void;
 }
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUQueue = NativeGpuApi.Queue;
 #end
 
@@ -713,7 +713,7 @@ extern class GPUShaderModule {
 	 */
 	function compilationInfo():Promise<GPUCompilationInfo>;
 }
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUShaderModule = NativeGpuApi.Handle;
 #end
 
@@ -833,7 +833,7 @@ typedef GPUShaderModuleDescriptor = {
 
 #if js
 extern class GPUBindGroupLayout {}
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUBindGroupLayout = NativeGpuApi.Handle;
 #end
 
@@ -1231,7 +1231,7 @@ typedef GPURenderPipelineDescriptor = {
 
 #if js
 extern class GPUPipelineLayout {}
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUPipelineLayout = NativeGpuApi.Handle;
 #end
 
@@ -1239,17 +1239,17 @@ typedef GPUPipelineLayout = NativeGpuApi.Handle;
 extern class GPUPipelineBase {
 	function getBindGroupLayout(index:Int):GPUBindGroupLayout;
 }
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUPipelineBase = Dynamic;
 #end
 #if js
 extern class GPUComputePipeline extends GPUPipelineBase {}
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUComputePipeline = NativeGpuApi.Handle;
 #end
 #if js
 extern class GPURenderPipeline extends GPUPipelineBase {}
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPURenderPipeline = NativeGpuApi.Handle;
 #end
 typedef GPUCommandEncoderDescriptor = {> GPUObjectDescriptorBase,}
@@ -1273,12 +1273,12 @@ extern class GPUDebugCommands {
 	 */
 	function insertDebugMarker(markerLabel:String):Void;
 }
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUDebugCommands = Dynamic;
 #end
 #if js
 extern class GPUBindGroup {}
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUBindGroup = NativeGpuApi.Handle;
 #end
 typedef GPUBufferDynamicOffset = Int;
@@ -1287,7 +1287,7 @@ typedef GPUBufferDynamicOffset = Int;
 extern class GPUBindingCommands extends GPUDebugCommands {
 	function setBindGroup(index:GPUIndex32, bindGroup:GPUBindGroup, ?dynamicOffsets:Dynamic, ?dynamicOffsetsDataStart:GPUSize64, ?dynamicOffsetsDataLength:GPUSize32):Void;
 }
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUBindingCommands = Dynamic;
 #end
 
@@ -1335,7 +1335,7 @@ extern class GPURenderCommands extends GPUBindingCommands {
 
 	function drawIndexedIndirect(indirectBuffer:GPU_Buffer, indirectOffset:GPUSize64):Void;
 }
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPURenderCommands = Dynamic;
 #end
 
@@ -1573,12 +1573,12 @@ extern class GPURenderPassEncoder extends GPURenderCommands {
 	 */
 	function end():Void;
 }
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPURenderPassEncoder = NativeGpuApi.RenderPass;
 #end
 #if js
 extern class GPURenderBundle {}
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPURenderBundle = Dynamic;
 #end
 
@@ -1648,7 +1648,7 @@ extern class GPUComputePassEncoder extends GPUBindingCommands {
 	 */
 	function end():Void;
 }
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUComputePassEncoder = NativeGpuApi.ComputePass;
 #end
 
@@ -1737,7 +1737,7 @@ extern class GPUCommandEncoder extends GPUDebugCommands {
 	 */
 	function finish(?descriptor:GPUCommandBufferDescriptor):GPUCommandBuffer;
 }
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUCommandEncoder = NativeGpuApi.Encoder;
 #end
 
@@ -1763,7 +1763,7 @@ extern class GPUQuerySet {
 	 */
 	var count(default, null):GPUSize32;
 }
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUQuerySet = Dynamic;
 #end
 
@@ -1846,7 +1846,7 @@ typedef GPUSamplerDescriptor = {
 
 #if js
 extern class GPUSampler {}
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUSampler = NativeGpuApi.Handle;
 #end
 
@@ -1871,7 +1871,7 @@ typedef GPUBufferBinding = {
 
 #if js
 extern class GPUExternalTexture {}
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUExternalTexture = Dynamic;
 #end
 abstract GPUBindingResource(Dynamic) from GPUSampler from GPUTextureView from GPUBufferBinding from GPUExternalTexture {}
@@ -2139,7 +2139,7 @@ extern class GPUDevice {
 	function popErrorScope():Promise<Null<GPUError>>;
 	// onuncapturederror : EventHandler;
 }
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUDevice = NativeGpuApi.Device;
 #end
 
@@ -2208,6 +2208,6 @@ extern class GPUCanvasContext {
 	 */
 	function getCurrentTexture():GPUTexture;
 }
-#elseif hl
+#elseif (hl || (go && heaps_go_webgpu))
 typedef GPUCanvasContext = Dynamic;
 #end
